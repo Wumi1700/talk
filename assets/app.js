@@ -3180,36 +3180,49 @@ async function initSearch() {
   if (currentProfile && currentProfile.is_banned) return;
   await loadData();
   await loadPostStats();
+  await loadHotsearch(); // 确保热搜数据加载
+  await loadForumData(); // 确保论坛帖子也能被搜到
 
   const root = $('#search-app');
   const q = new URLSearchParams(location.search).get('q') || '';
   
-  const searchInput = document.querySelector('.search-box input');
-  const searchBoxParent = document.querySelector('.search-box');
-  
-  // 历史记录工具
+  // ===== 1. 动态插入一个搜索框（适配手机端和电脑端） =====
+  // 电脑端原本顶部就有搜索框，手机端为了好看，我们在内容区顶部再放一个大搜索框
+  const isMobile = window.innerWidth <= 768;
+  const searchHeaderHTML = `
+    <div class="card" style="padding:16px; border-radius:12px; margin-bottom:16px; display:flex; align-items:center; gap:10px;">
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="var(--primary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+      <input type="text" id="main-search-input" value="${q}" placeholder="搜索角色、帖子、标签…" style="flex:1; border:none; outline:none; font-size:15px; background:transparent;">
+      <button class="btn btn-primary" onclick="executeSearch(document.getElementById('main-search-input').value)" style="border-radius:20px; padding:6px 16px;">搜索</button>
+    </div>
+  `;
+  root.innerHTML = searchHeaderHTML + `<div id="search-results-container"></div>`;
+
+  const searchInput = document.getElementById('main-search-input');
+  const resultsContainer = document.getElementById('search-results-container');
+
+  // ===== 2. 历史记录与热搜工具 =====
   const getHistory = () => JSON.parse(localStorage.getItem('talk_search_history') || '[]');
-  const addHistory = (keyword) => {
-    if (!keyword.trim()) return;
+  
+  window.executeSearch = (keyword) => {
+    if (!keyword || !keyword.trim()) return;
     let history = getHistory();
     history = history.filter(item => item !== keyword.trim());
     history.unshift(keyword.trim());
     localStorage.setItem('talk_search_history', JSON.stringify(history.slice(0, 10)));
+    location.href = 'search.html?q=' + encodeURIComponent(keyword.trim());
   };
-  const clearHistory = () => {
-    localStorage.removeItem('talk_search_history');
-    if (searchInput) searchInput.focus();
-  };
+
   const getTrending = () => {
     if (typeof HOTSEARCH !== 'undefined' && HOTSEARCH.byFaction) {
       const allHot = [];
       Object.values(HOTSEARCH.byFaction).forEach(arr => arr.forEach(item => allHot.push(item.text)));
-      return [...new Set(allHot)].slice(0, 3);
+      return [...new Set(allHot)].slice(0, 4);
     }
-    return ['日常', '公告', '王都'];
+    return ['日常', '公告', '王都', '精灵'];
   };
 
-  // 👈 核心：渲染搜索联想/历史面板
+  // ===== 3. 渲染联想面板（历史 + 热搜 + 实时联想） =====
   const renderSearchPanel = (keyword = '') => {
     let panel = document.getElementById('search-panel-modal');
     if (panel) panel.remove();
@@ -3219,12 +3232,13 @@ async function initSearch() {
     panel.className = 'search-panel';
 
     let html = '';
+    const lowerKey = keyword.toLowerCase().trim();
 
-    if (!keyword.trim()) {
-      // 1. 没输入文字：显示历史 + 常搜
+    if (!lowerKey) {
+      // 没输入文字时：显示历史 + 常搜
       const history = getHistory();
       const trending = getTrending();
-
+      
       if (history.length > 0) {
         html += `<div class="search-panel-header"><span>搜索历史</span><span class="clear-btn" onclick="document.getElementById('search-panel-modal').remove(); localStorage.removeItem('talk_search_history');">清空</span></div>`;
         html += history.map(h => `<div class="search-panel-item" onclick="executeSearch('${h.replace(/'/g, "\\'")}')">🕒 ${h}</div>`).join('');
@@ -3234,22 +3248,22 @@ async function initSearch() {
         html += trending.map(t => `<div class="search-panel-item" onclick="executeSearch('${t.replace(/'/g, "\\'")}')">🔥 ${t}</div>`).join('');
       }
     } else {
-      // 2. 输入了文字：显示实时联想（角色、标签、帖子）
-      const lowerQ = keyword.toLowerCase();
+      // 输入文字时：显示实时联想
+      const allPosts = [...POSTS, ...FORUM_POSTS];
       
-      // 找角色
+      // 匹配角色
       const matchedChars = Object.values(CHARACTERS).filter(c => 
-        (c.name && c.name.toLowerCase().includes(lowerQ)) || 
-        (c.handle && c.handle.toLowerCase().includes(lowerQ))
+        (c.name && c.name.toLowerCase().includes(lowerKey)) || 
+        (c.handle && c.handle.toLowerCase().includes(lowerKey))
       ).slice(0, 3);
 
-      // 找标签
+      // 匹配标签
       const allTags = new Set();
-      POSTS.forEach(p => (p.tags || []).forEach(t => allTags.add(t)));
-      const matchedTags = Array.from(allTags).filter(t => t.toLowerCase().includes(lowerQ)).slice(0, 2);
+      allPosts.forEach(p => (p.tags || []).forEach(t => allTags.add(t)));
+      const matchedTags = Array.from(allTags).filter(t => t.toLowerCase().includes(lowerKey)).slice(0, 2);
 
-      // 找帖子
-      const matchedPosts = POSTS.filter(p => p.content && p.content.toLowerCase().includes(lowerQ)).slice(0, 2);
+      // 匹配帖子内容
+      const matchedPosts = allPosts.filter(p => p.content && p.content.toLowerCase().includes(lowerKey)).slice(0, 3);
 
       if (matchedChars.length === 0 && matchedTags.length === 0 && matchedPosts.length === 0) {
         html += `<div class="search-panel-item" style="color:var(--muted); cursor:default;">没有找到相关联想</div>`;
@@ -3264,64 +3278,52 @@ async function initSearch() {
 
     panel.innerHTML = html;
     
-    // 定位
-    let left = 0, top = 0, width = 300;
-    if (searchBoxParent) {
-      const rect = searchBoxParent.getBoundingClientRect();
-      left = rect.left;
-      top = rect.bottom;
-      width = Math.max(rect.width, 240);
-    }
-    
+    // 位置计算：贴在搜索框下面
+    const rect = searchInput.getBoundingClientRect();
     panel.style.position = 'fixed';
-    panel.style.left = left + 'px';
-    panel.style.top = top + 'px';
-    panel.style.width = width + 'px';
+    panel.style.left = rect.left + 'px';
+    panel.style.top = (rect.bottom + 8) + 'px';
+    panel.style.width = Math.max(rect.width, 300) + 'px';
     panel.style.zIndex = '99999';
     panel.style.display = 'block';
     document.body.appendChild(panel);
   };
 
-  // 全局执行搜索
-  window.executeSearch = (keyword) => {
-    addHistory(keyword);
-    location.href = 'search.html?q=' + encodeURIComponent(keyword);
-  };
-
-  // 绑定搜索框事件
+  // 绑定搜索框的事件
   if (searchInput) {
-    // 如果 URL 有 q，就回显
-    if (q) searchInput.value = q;
-
     searchInput.addEventListener('focus', () => renderSearchPanel(searchInput.value));
     searchInput.addEventListener('input', () => renderSearchPanel(searchInput.value));
     searchInput.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') {
-        const val = searchInput.value.trim();
-        if (val) executeSearch(val);
-      }
-    });
-
-    // 点击外部关闭面板
-    document.addEventListener('click', (e) => {
-      const panel = document.getElementById('search-panel-modal');
-      if (panel && !e.target.closest('.search-box') && !e.target.closest('#search-panel-modal')) {
-        panel.remove();
+        executeSearch(searchInput.value);
       }
     });
   }
 
-  // ===== 下面是原本的搜索结果渲染逻辑 =====
+  // 点击页面其他地方关闭面板
+  document.addEventListener('click', (e) => {
+    const panel = document.getElementById('search-panel-modal');
+    if (panel && !e.target.closest('#main-search-input') && !e.target.closest('#search-panel-modal')) {
+      panel.remove();
+    }
+  });
+
+  // ===== 4. 渲染搜索结果页面 =====
   if (!q) {
-    root.innerHTML = `
-      <div class="card"><h3>搜索</h3></div>
-      <div class="empty">输入关键词，搜索角色、帖子、标签</div>
+    resultsContainer.innerHTML = `
+      <div class="card" style="text-align:center; padding:40px; color:var(--muted);">
+        <div style="font-size:30px; margin-bottom:10px;">🌌</div>
+        输入关键词，探索这个世界
+      </div>
     `;
     return;
   }
 
+  // 搜索数据准备
   const lowerQ = q.toLowerCase();
+  const allSearchPosts = [...POSTS, ...FORUM_POSTS];
 
+  // 搜角色
   const matchedChars = Object.values(CHARACTERS).filter(c =>
     (c.name && c.name.toLowerCase().includes(lowerQ)) ||
     (c.nameEn && c.nameEn.toLowerCase().includes(lowerQ)) ||
@@ -3330,7 +3332,8 @@ async function initSearch() {
     (c.location && c.location.toLowerCase().includes(lowerQ))
   );
 
-  const matchedPosts = POSTS.filter(p => {
+  // 搜帖子
+  const matchedPosts = allSearchPosts.filter(p => {
     const char = CHARACTERS[p.character] || {};
     return (p.content && p.content.toLowerCase().includes(lowerQ)) ||
            (p.location && p.location.toLowerCase().includes(lowerQ)) ||
@@ -3338,9 +3341,9 @@ async function initSearch() {
            (p.tags && p.tags.some(t => t.toLowerCase().includes(lowerQ)));
   });
 
+  // 没搜到结果
   if (!matchedChars.length && !matchedPosts.length) {
-    root.innerHTML = `
-      <div class="card"><h3>搜索：${escapeText(q)}</h3></div>
+    resultsContainer.innerHTML = `
       <div class="empty" style="padding: 40px; text-align: center;">
         <div style="font-size: 40px; margin-bottom: 10px;">🧹</div>
         扫得干干净净，什么也没找到。
@@ -3349,6 +3352,7 @@ async function initSearch() {
     return;
   }
 
+  // 渲染结果
   let html = `
     <div class="card">
       <h3>搜索：${escapeText(q)}</h3>
@@ -3376,10 +3380,16 @@ async function initSearch() {
 
   if (matchedPosts.length) {
     html += `<div class="card" style="margin-top:16px;"><h3>帖子（${matchedPosts.length}）</h3></div>`;
-    html += matchedPosts.map(p => renderPostCard(p)).join('');
+    const postCards = await Promise.all(matchedPosts.map(renderPostCard));
+    html += postCards.join('');
   }
 
-  if (renderTarget) renderTarget.innerHTML = html;
+  resultsContainer.innerHTML = html;
+}
+
+// 辅助函数：转义文本
+function escapeText(s) {
+  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
 // ===== 18. 敏感词过滤 =====
