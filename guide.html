@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex, nofollow">
+<title>管理员改法教程 · TALK</title>
+<link rel="stylesheet" href="assets/style.css">
+<style>
+  .guide-wrap { max-width: 1120px; margin: 0 auto; padding: 28px 20px 80px; display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 32px; align-items: start; }
+  .guide-toc { position: sticky; top: 88px; font-size: 14px; }
+  .guide-toc a { display: block; padding: 7px 10px; border-radius: 8px; color: var(--ink-2); }
+  .guide-toc a:hover { background: var(--surface-2); color: var(--ink); }
+  .guide-toc .toc-title { font-size: 11.5px; font-weight: 700; letter-spacing: .6px; color: var(--ink-3); padding: 0 10px 8px; }
+  .guide-main { min-width: 0; }
+  .guide-hero { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 26px 28px; margin-bottom: 16px; }
+  .guide-hero h1 { font-size: 24px; font-weight: 800; letter-spacing: .3px; }
+  .guide-hero p { margin-top: 8px; color: var(--ink-2); font-size: 14.5px; }
+  .guide-hero .meta { margin-top: 14px; display: flex; flex-wrap: wrap; gap: 8px; }
+  .pill { display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; border-radius: 999px; background: var(--accent-weak); color: var(--accent-deep); font-size: 12px; font-weight: 600; }
+
+  .guide-section { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 24px 28px; margin-bottom: 14px; }
+  .guide-section h2 { font-size: 19px; font-weight: 800; margin-bottom: 14px; display: flex; align-items: center; gap: 10px; }
+  .guide-section h2 .num { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 8px; background: var(--ink); color: #fff; font-size: 13px; }
+  .guide-section h3 { font-size: 15.5px; font-weight: 700; margin: 20px 0 8px; }
+  .guide-section p { margin: 8px 0; color: var(--ink-2); font-size: 14.5px; line-height: 1.75; }
+  .guide-section ul, .guide-section ol { margin: 8px 0 8px 20px; color: var(--ink-2); font-size: 14.5px; line-height: 1.9; }
+  .guide-section li { margin: 2px 0; }
+  .guide-section b, .guide-section strong { color: var(--ink); }
+  .guide-section code { background: var(--surface-2); border: 1px solid var(--line); border-radius: 5px; padding: 1px 6px; font-size: 13px; font-family: ui-monospace, Menlo, Consolas, monospace; color: var(--accent-deep); }
+  pre { position: relative; background: #14171F; color: #E7EAF0; border-radius: 12px; padding: 16px 18px; overflow-x: auto; margin: 12px 0; font-size: 13px; line-height: 1.65; }
+  pre code { background: none; border: 0; padding: 0; color: inherit; font-size: 13px; }
+  pre .c { color: #8C93A3; }
+  pre .s { color: #A5D6A7; }
+  pre .k { color: #C7A6FF; }
+  .copy { position: absolute; top: 10px; right: 10px; border: 1px solid #333; background: #232733; color: #C8CEDA; font-size: 11.5px; padding: 4px 9px; border-radius: 6px; cursor: pointer; }
+  .copy:hover { background: #2E3342; }
+
+  table { width: 100%; border-collapse: collapse; margin: 12px 0; font-size: 14px; }
+  th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { background: var(--surface-2); font-weight: 700; color: var(--ink); }
+  td { color: var(--ink-2); }
+
+  .note { border-left: 3px solid var(--accent); background: var(--accent-weak); padding: 12px 16px; border-radius: 0 10px 10px 0; margin: 14px 0; font-size: 14px; color: var(--ink-2); }
+  .warn { border-left: 3px solid var(--danger); background: var(--danger-weak); padding: 12px 16px; border-radius: 0 10px 10px 0; margin: 14px 0; font-size: 14px; color: var(--ink-2); }
+  .check { list-style: none; margin-left: 0; }
+  .check li { padding-left: 26px; position: relative; }
+  .check li::before { content: "☐"; position: absolute; left: 4px; color: var(--ink-3); }
+
+  .guide-foot { text-align: center; color: var(--ink-3); font-size: 12.5px; padding-top: 10px; }
+
+  @media (max-width: 900px) {
+    .guide-wrap { grid-template-columns: 1fr; padding: 16px 14px 60px; gap: 14px; }
+    .guide-toc { position: static; display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; }
+    .guide-toc a { white-space: nowrap; background: var(--surface); border: 1px solid var(--line); }
+    .guide-toc .toc-title { display: none; }
+    .guide-hero, .guide-section { padding: 20px 18px; }
+  }
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="topbar-inner">
+    <a href="index.html" class="logo">TALK<span class="logo-sub">admin guide</span></a>
+    <div class="topbar-actions">
+      <a class="btn" href="admin.html">← 返回管理台</a>
+    </div>
+  </div>
+</header>
+
+<div class="guide-wrap">
+  <aside class="guide-toc">
+    <div class="toc-title">目录</div>
+    <a href="#s0">0 · 动手前须知</a>
+    <a href="#s1">1 · 改成就</a>
+    <a href="#s2">2 · 改广告</a>
+    <a href="#s3">3 · 热搜与标签</a>
+    <a href="#s4">4 · 上线流程</a>
+    <a href="#s5">5 · 自检清单</a>
+  </aside>
+
+  <main class="guide-main">
+    <section class="guide-hero">
+      <h1>管理员改法教程</h1>
+      <p>不用看懂整个项目，也能自己改<strong>成就</strong>和<strong>广告</strong>。所有改动都在 <code>assets/app.js</code> 和 <code>data/ads.json</code> 两个文件里。</p>
+      <div class="meta">
+        <span class="pill">📄 app.js</span>
+        <span class="pill">🗂 data/ads.json</span>
+        <span class="pill">⏱ 约 10 分钟</span>
+      </div>
+    </section>
+
+    <section class="guide-section" id="s0">
+      <h2><span class="num">0</span>动手前先看这 5 条</h2>
+      <ol>
+        <li><b>只改引号里面的字</b>。引号、逗号、括号不要动 —— 中文引号 <code>“”</code> 会让整站白屏。</li>
+        <li>每次只改<b>一处</b>，改完刷新看一眼，坏了立刻 <code>Ctrl + Z</code>。</li>
+        <li>改完必须<b>强刷</b>：Windows <code>Ctrl + Shift + R</code>，Mac <code>Cmd + Shift + R</code>。</li>
+        <li>提前备份 <code>app.js</code>，或者用 Git 撤销。</li>
+        <li>别用记事本改文件（可能存成 GBK / 带 BOM），用 VS Code。</li>
+      </ol>
+      <div class="note">找代码的方法：在编辑器里按 <code>Ctrl + F</code>，直接搜函数名，比如 <code>renderAchievements</code>。下面的行号会随版本变化，<b>以函数名为准</b>。</div>
+    </section>
+
+    <section class="guide-section" id="s1">
+      <h2><span class="num">1</span>改成就（图标 / 条件）</h2>
+
+      <h3>1.1 成就列表在哪</h3>
+      <p>搜索 <code>function renderAchievements(s)</code>（约 1829 行），会看到：</p>
+      <pre><button class="copy">复制</button><code><span class="k">const</span> list = [
+  { icon: <span class="s">'🌱'</span>, name: <span class="s">'初次登场'</span>, desc: <span class="s">'完成注册并选择阵营'</span>, unlocked: <span class="k">true</span> },
+  { icon: <span class="s">'♡'</span>,  name: <span class="s">'第一次点赞'</span>, desc: <span class="s">'为任意帖子点过赞'</span>,   unlocked: s.like &gt; 0 },
+  { icon: <span class="s">'💬'</span>, name: <span class="s">'第一次发言'</span>, desc: <span class="s">'发表过评论'</span>,        unlocked: s.comment &gt; 0 },
+  { icon: <span class="s">'🔖'</span>, name: <span class="s">'第一次收藏'</span>, desc: <span class="s">'收藏过帖子'</span>,        unlocked: s.bookmark &gt; 0 },
+  { icon: <span class="s">'✉️'</span>, name: <span class="s">'第一封信'</span>,  desc: <span class="s">'给角色发过私信'</span>,     unlocked: s.message &gt; 0 },
+  { icon: <span class="s">'👥'</span>, name: <span class="s">'关注五人'</span>,  desc: <span class="s">'关注 5 个角色'</span>,      unlocked: s.follow &gt;= 5 },
+  { icon: <span class="s">'💫'</span>, name: <span class="s">'被回应'</span>,    desc: <span class="s">'被角色回复过私信'</span>,   unlocked: s.replied &gt; 0 },
+  { icon: <span class="s">'📅'</span>, name: <span class="s">'旅者'</span>,      desc: <span class="s">'加入满 7 天'</span>,        unlocked: s.joinedDays &gt;= 7 },
+  { icon: <span class="s">'🌟'</span>, name: <span class="s">'老旅者'</span>,    desc: <span class="s">'加入满 30 天'</span>,       unlocked: s.joinedDays &gt;= 30 },
+  { icon: <span class="s">'🏆'</span>, name: <span class="s">'资深旅者'</span>,  desc: <span class="s">'加入满 100 天'</span>,      unlocked: s.joinedDays &gt;= 100 },
+  { icon: <span class="s">'🔒'</span>, name: <span class="s">'无法注销'</span>,  desc: <span class="s">'尝试逃离 TALK，但被系统无情驳回。'</span>, unlocked: <span class="k">!!</span>s.cannot_leave },
+];</code></pre>
+      <p><b>一行 = 一个成就</b>，四个字段：</p>
+      <table>
+        <tr><th>字段</th><th>作用</th><th>可以写什么</th></tr>
+        <tr><td><code>icon</code></td><td>图标</td><td>任意 emoji（🌱🏆🎖️），也可以是一小段 HTML</td></tr>
+        <tr><td><code>name</code></td><td>成就名</td><td>建议 ≤ 8 个字</td></tr>
+        <tr><td><code>desc</code></td><td>说明</td><td>建议 ≤ 20 个字</td></tr>
+        <tr><td><code>unlocked</code></td><td>解锁条件</td><td>一句判断，返回 true / false</td></tr>
+      </table>
+
+      <h3>1.2 改图标</h3>
+      <p>把引号里的 emoji 换掉就行：</p>
+      <pre><button class="copy">复制</button><code>{ icon: <span class="s">'🎖️'</span>, name: <span class="s">'第一次点赞'</span>, desc: <span class="s">'为任意帖子点过赞'</span>, unlocked: s.like &gt; 0 },</code></pre>
+      <p>想更花哨可以用 HTML（外层单引号、内层双引号）：</p>
+      <pre><button class="copy">复制</button><code>{ icon: <span class="s">'&lt;span style="color:#E5484D"&gt;◆&lt;/span&gt;'</span>, name: <span class="s">'第一次点赞'</span>, desc: <span class="s">'为任意帖子点过赞'</span>, unlocked: s.like &gt; 0 },</code></pre>
+
+      <h3>1.3 改条件</h3>
+      <p>条件来自 <code>getUserStats()</code>（约 1814 行）返回的数据：</p>
+      <table>
+        <tr><th>变量</th><th>含义</th></tr>
+        <tr><td><code>s.like</code></td><td>点赞过的数量</td></tr>
+        <tr><td><code>s.comment</code></td><td>发表过的评论数</td></tr>
+        <tr><td><code>s.bookmark</code></td><td>收藏数</td></tr>
+        <tr><td><code>s.message</code></td><td>发出的私信数</td></tr>
+        <tr><td><code>s.replied</code></td><td>被角色回复的私信数</td></tr>
+        <tr><td><code>s.follow</code></td><td>关注的<b>角色</b>数</td></tr>
+        <tr><td><code>s.joinedDays</code></td><td>加入天数</td></tr>
+        <tr><td><code>s.cannot_leave</code></td><td>是否触发过「注销彩蛋」</td></tr>
+      </table>
+      <pre><button class="copy">复制</button><code><span class="c">// 原来：关注 5 个角色</span>
+{ icon: <span class="s">'👥'</span>, name: <span class="s">'关注五人'</span>, desc: <span class="s">'关注 5 个角色'</span>, unlocked: s.follow &gt;= 5 },
+
+<span class="c">// 改成：关注 10 个角色（名字和描述一起改）</span>
+{ icon: <span class="s">'👥'</span>, name: <span class="s">'关注十人'</span>, desc: <span class="s">'关注 10 个角色'</span>, unlocked: s.follow &gt;= 10 },</code></pre>
+
+      <h3>1.4 加一个新成就</h3>
+      <p>复制一行，改四个字段，放在你想让它出现的位置（越靠前越先显示）：</p>
+      <pre><button class="copy">复制</button><code><span class="c">// 点赞满 100 次</span>
+{ icon: <span class="s">'❤️‍🔥'</span>, name: <span class="s">'点赞狂人'</span>, desc: <span class="s">'点赞满 100 次'</span>, unlocked: s.like &gt;= 100 },
+
+<span class="c">// 注册满一年</span>
+{ icon: <span class="s">'🎂'</span>, name: <span class="s">'一年旅者'</span>, desc: <span class="s">'加入满 365 天'</span>, unlocked: s.joinedDays &gt;= 365 },
+
+<span class="c">// 评论满 50 条</span>
+{ icon: <span class="s">'✍️'</span>, name: <span class="s">'笔耕不辍'</span>, desc: <span class="s">'发表 50 条评论'</span>, unlocked: s.comment &gt;= 50 },</code></pre>
+
+      <h3>1.5 常见错误</h3>
+      <table>
+        <tr><th>现象</th><th>原因</th><th>解决</th></tr>
+        <tr><td>整站白屏，控制台 <code>Unexpected token</code></td><td>少/多逗号、括号不配对</td><td>每行结尾 <code>},</code></td></tr>
+        <tr><td>白屏，<code>xxx is not defined</code></td><td><code>s.xxx</code> 写错</td><td>只用上面表格里的变量</td></tr>
+        <tr><td>成就永远不解锁</td><td>条件写反</td><td><code>&gt;=</code> 是「大于等于」</td></tr>
+        <tr><td>中文变乱码</td><td>文件存成 GBK</td><td>另存为 UTF-8</td></tr>
+        <tr><td>改了没效果</td><td>浏览器缓存</td><td><code>Ctrl + Shift + R</code></td></tr>
+      </table>
+    </section>
+
+    <section class="guide-section" id="s2">
+      <h2><span class="num">2</span>改广告</h2>
+
+      <h3>2.1 推荐：只改 data/ads.json（不碰代码）</h3>
+      <pre><button class="copy">复制</button><code>{
+  <span class="k">"ads"</span>: [
+    {
+      <span class="k">"title"</span>: <span class="s">"大大大大刀"</span>,
+      <span class="k">"content"</span>: <span class="s">"就是大，就是好。"</span>,
+      <span class="k">"url"</span>: <span class="s">"https://example.com"</span>
+    },
+    {
+      <span class="k">"title"</span>: <span class="s">"太五日报"</span>,
+      <span class="k">"content"</span>: <span class="s">"每天三分钟，看懂这个世界。"</span>,
+      <span class="k">"url"</span>: <span class="s">"https://example.com/daily"</span>
+    }
+  ]
+}</code></pre>
+      <table>
+        <tr><th>字段</th><th>说明</th></tr>
+        <tr><td><code>title</code></td><td>粗体标题（一行）</td></tr>
+        <tr><td><code>content</code></td><td>副文案（一行，长了会换行）</td></tr>
+        <tr><td><code>url</code></td><td>点击跳转地址，<b>必须 https:// 开头</b></td></tr>
+      </table>
+      <p>多条广告会在信息流里<b>随机轮播</b>，加一条就多一条。</p>
+      <div class="note"><b>安全提示：</b><code>url</code> 只接受 <code>http(s)://</code> 或站内路径（<code>/xxx</code>、<code>xxx.html</code>），<code>javascript:</code> 这类会被自动丢弃。</div>
+
+      <h3>2.2 想固定顺序 / 不随机</h3>
+      <p>搜索 <code>function renderAdCard()</code>（约 2842 行），找到：</p>
+      <pre><button class="copy">复制</button><code><span class="k">const</span> ad = ADS[Math.floor(Math.random() * ADS.length)];</code></pre>
+      <p>永远取第一条：</p>
+      <pre><button class="copy">复制</button><code><span class="k">const</span> ad = ADS[0];</code></pre>
+      <p>或者按顺序轮播：</p>
+      <pre><button class="copy">复制</button><code>window._adCursor = (window._adCursor || 0) % ADS.length;
+<span class="k">const</span> ad = ADS[window._adCursor++];</code></pre>
+
+      <h3>2.3 想换成图片广告</h3>
+      <pre><button class="copy">复制</button><code><span class="k">function</span> renderAdCard() {
+  <span class="k">if</span> (!ADS.length) <span class="k">return</span> <span class="s">''</span>;
+  <span class="k">const</span> ad = ADS[0];
+  <span class="k">return</span> `
+    &lt;div class="ad-card" onclick="location.href='${ad.url}'"&gt;
+      &lt;img src="${ad.image}" alt="${ad.title}" style="width:100%;border-radius:12px;display:block;"&gt;
+    &lt;/div&gt;
+  `;
+}</code></pre>
+      <p>同时给 <code>ads.json</code> 的每条广告加 <code>image</code> 字段：</p>
+      <pre><button class="copy">复制</button><code>{ <span class="k">"title"</span>: <span class="s">"太五日报"</span>, <span class="k">"content"</span>: <span class="s">""</span>, <span class="k">"image"</span>: <span class="s">"images/posts/b-1.webp"</span>, <span class="k">"url"</span>: <span class="s">"https://example.com"</span> }</code></pre>
+
+      <h3>2.4 出现位置 / 频率 / 关掉</h3>
+      <ul>
+        <li>出现在<b>首页信息流中间</b>和<b>帖子详情页</b>；</li>
+        <li>想更频繁：在 <code>renderHomePosts()</code> 里把调用 <code>renderAdCard()</code> 的那段复制一份；</li>
+        <li>想彻底关掉：把 <code>data/ads.json</code> 改成 <code>{ "ads": [] }</code>。</li>
+      </ul>
+
+      <div class="warn"><b>合规提醒：</b>广告卡上的 <code>📢 广告</code> 标识请保留，这是避免「广告伪装成帖子」的关键；外链建议在落地页标注「离开本站」。</div>
+    </section>
+
+    <section class="guide-section" id="s3">
+      <h2><span class="num">3</span>顺带说一下：热搜和标签</h2>
+      <table>
+        <tr><th>想改什么</th><th>改哪里</th></tr>
+        <tr><td>右栏热搜前几条</td><td>Supabase 表 <code>hotsearch</code>（后台「内容」页可改）</td></tr>
+        <tr><td>搜索页「其他人在搜」</td><td>自动统计（<code>search_terms</code> 表），不用手工维护</td></tr>
+        <tr><td>帖子标签</td><td>后台「内容」→ 编辑帖子 → 标签，用逗号分隔</td></tr>
+        <tr><td>阵营介绍文案</td><td><code>app.js</code> 搜 <code>FACTION_INTROS</code></td></tr>
+      </table>
+    </section>
+
+    <section class="guide-section" id="s4">
+      <h2><span class="num">4</span>上线流程</h2>
+      <ol>
+        <li>改文件；</li>
+        <li>本地打开 <code>index.html</code> 看一眼（或直接传 GitHub）；</li>
+        <li>上传仓库 → 等 1~2 分钟 GitHub Pages 构建；</li>
+        <li>强刷线上页面（<code>Ctrl / Cmd + Shift + R</code>）；</li>
+        <li>手机上也看一眼。</li>
+      </ol>
+      <h3>坏了怎么办</h3>
+      <ul>
+        <li>有 Git：<code>git checkout -- assets/app.js</code>；</li>
+        <li>没 Git：把改动前备份的文件覆盖回去；</li>
+        <li>只坏一个功能：<code>F12</code> → Console，第一条红色报错通常会直接给出行号。</li>
+      </ul>
+    </section>
+
+    <section class="guide-section" id="s5">
+      <h2><span class="num">5</span>自检清单</h2>
+      <ul class="check">
+        <li>页面能正常打开，控制台没有红色报错</li>
+        <li>个人主页成就数量显示正确（已解锁 X / Y）</li>
+        <li>新条件在「未达成」和「已达成」两种账号上都表现正确</li>
+        <li>广告文案没有错别字，链接能跳转</li>
+        <li>手机上广告 / 成就卡片没有溢出</li>
+        <li>强刷后仍然正常（排除缓存假象）</li>
+      </ul>
+    </section>
+
+    <p class="guide-foot">本页不参与 SEO（noindex），仅管理员可见入口。</p>
+  </main>
+</div>
+
+<script>
+  document.querySelectorAll('.copy').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const code = btn.parentElement.querySelector('code').innerText;
+      try {
+        await navigator.clipboard.writeText(code);
+        btn.textContent = '已复制';
+      } catch (e) {
+        btn.textContent = '复制失败';
+      }
+      setTimeout(() => { btn.textContent = '复制'; }, 1500);
+    });
+  });
+</script>
+</body>
+</html>
