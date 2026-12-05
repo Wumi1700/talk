@@ -148,7 +148,7 @@ function renderNav() {
     </a>
   `).join('') + `
     <a href="guide.html" target="_blank" rel="noopener" class="nav-guide">
-      <span aria-hidden="true">📘</span> 改法教程
+      <span aria-hidden="true">📘</span> 管理员手册
     </a>
   `;
 }

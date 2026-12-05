@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="robots" content="noindex, nofollow">
-<title>管理员改法教程 · TALK</title>
+<title>管理员手册 · TALK</title>
 <link rel="stylesheet" href="assets/style.css">
 <style>
   .guide-wrap { max-width: 1120px; margin: 0 auto; padding: 28px 20px 80px; display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 32px; align-items: start; }
@@ -46,10 +46,13 @@
   .check { list-style: none; margin-left: 0; }
   .check li { padding-left: 26px; position: relative; }
   .check li::before { content: "☐"; position: absolute; left: 4px; color: var(--ink-3); }
-
   .guide-foot { text-align: center; color: var(--ink-3); font-size: 12.5px; padding-top: 10px; }
 
   @media (max-width: 900px) {
+    .guide-section table { font-size: 13px; }
+    .guide-section th, .guide-section td { padding: 8px 9px; }
+    .guide-section td:first-child { min-width: 78px; }
+
     .guide-wrap { grid-template-columns: 1fr; padding: 16px 14px 60px; gap: 14px; }
     .guide-toc { position: static; display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; }
     .guide-toc a { white-space: nowrap; background: var(--surface); border: 1px solid var(--line); }
@@ -61,7 +64,7 @@
 <body>
 <header class="topbar">
   <div class="topbar-inner">
-    <a href="index.html" class="logo">TALK<span class="logo-sub">admin guide</span></a>
+    <a href="index.html" class="logo">TALK<span class="logo-sub">admin manual</span></a>
     <div class="topbar-actions">
       <a class="btn" href="admin.html">← 返回管理台</a>
     </div>
@@ -71,211 +74,332 @@
 <div class="guide-wrap">
   <aside class="guide-toc">
     <div class="toc-title">目录</div>
-    <a href="#s0">0 · 动手前须知</a>
-    <a href="#s1">1 · 改成就</a>
-    <a href="#s2">2 · 改广告</a>
-    <a href="#s3">3 · 热搜与标签</a>
-    <a href="#s4">4 · 上线流程</a>
-    <a href="#s5">5 · 自检清单</a>
+    <a href="#s0">0 · 先认路</a>
+    <a href="#s1">1 · 成就</a>
+    <a href="#s2">2 · 广告</a>
+    <a href="#s3">3 · 航线 / 阵营</a>
+    <a href="#s4">4 · 节日</a>
+    <a href="#s5">5 · 其他速查</a>
+    <a href="#s6">6 · 出错排查</a>
+    <a href="#s7">7 · 上线流程</a>
+    <a href="#s8">8 · 数据格式</a>
   </aside>
 
   <main class="guide-main">
     <section class="guide-hero">
-      <h1>管理员改法教程</h1>
-      <p>不用看懂整个项目，也能自己改<strong>成就</strong>和<strong>广告</strong>。所有改动都在 <code>assets/app.js</code> 和 <code>data/ads.json</code> 两个文件里。</p>
+      <h1>管理员手册</h1>
+      <p>以后要改的东西都写在这一页：成就、广告、航线、阵营、节日，以及一堆零碎。会复制粘贴就能改。</p>
       <div class="meta">
         <span class="pill">📄 app.js</span>
-        <span class="pill">🗂 data/ads.json</span>
-        <span class="pill">⏱ 约 10 分钟</span>
+        <span class="pill">🗂 data/*.json</span>
+        <span class="pill">🗺️ 后台「航线」</span>
+        <span class="pill">⏱ 按需查</span>
       </div>
     </section>
 
+    <!-- ============================ 0 ============================ -->
     <section class="guide-section" id="s0">
-      <h2><span class="num">0</span>动手前先看这 5 条</h2>
-      <ol>
-        <li><b>只改引号里面的字</b>。引号、逗号、括号不要动 —— 中文引号 <code>“”</code> 会让整站白屏。</li>
-        <li>每次只改<b>一处</b>，改完刷新看一眼，坏了立刻 <code>Ctrl + Z</code>。</li>
-        <li>改完必须<b>强刷</b>：Windows <code>Ctrl + Shift + R</code>，Mac <code>Cmd + Shift + R</code>。</li>
-        <li>提前备份 <code>app.js</code>，或者用 Git 撤销。</li>
-        <li>别用记事本改文件（可能存成 GBK / 带 BOM），用 VS Code。</li>
-      </ol>
-      <div class="note">找代码的方法：在编辑器里按 <code>Ctrl + F</code>，直接搜函数名，比如 <code>renderAchievements</code>。下面的行号会随版本变化，<b>以函数名为准</b>。</div>
+      <h2><span class="num">0</span>先认路：改哪里</h2>
+      <table>
+        <tr><th>你想改的</th><th>文件 / 位置</th><th>难度</th></tr>
+        <tr><td>成就</td><td><code>assets/app.js</code> 搜 <code>renderAchievements</code></td><td>★</td></tr>
+        <tr><td>广告文案 / 指向</td><td><code>data/ads.json</code></td><td>★</td></tr>
+        <tr><td>航线 / 阵营 / 题目</td><td>后台「🗺️ 航线」页</td><td>★★</td></tr>
+        <tr><td>节日</td><td><code>data/events.json</code></td><td>★★</td></tr>
+        <tr><td>阵营介绍长文案</td><td>后台「航线」→ 阵营介绍</td><td>★</td></tr>
+        <tr><td>发帖地点</td><td><code>admin.js</code> 的 <code>ADMIN_LOCATIONS</code> + <code>app.js</code> 的 <code>LOCATIONS</code></td><td>★★★</td></tr>
+        <tr><td>敏感词</td><td><code>words/*.txt</code></td><td>★</td></tr>
+        <tr><td>静态页（关于/隐私…）</td><td><code>about.html</code>、<code>privacy.html</code> …</td><td>★</td></tr>
+        <tr><td>管理员账号</td><td><code>app.js</code> + <code>admin.js</code> 里的 <code>ADMIN_EMAILS</code></td><td>★★</td></tr>
+        <tr><td>样式 / 配色</td><td><code>assets/style.css</code></td><td>★★★</td></tr>
+      </table>
+
+      <div class="warn">
+        <b>三条铁律：</b><br>
+        1. 只改引号 <code>' '</code> 或 <code>" "</code> 里面的字，别动括号和逗号；<br>
+        2. 一次只改一处，改完刷新看效果；<br>
+        3. 别用记事本存文件（会变乱码），用 VS Code。
+      </div>
+      <div class="note">改完都在浏览器按 <code>Ctrl + Shift + R</code>（Mac：<code>Cmd + Shift + R</code>）强刷，不然看到的还是旧的。</div>
     </section>
 
+    <!-- ============================ 1 ============================ -->
     <section class="guide-section" id="s1">
-      <h2><span class="num">1</span>改成就（图标 / 条件）</h2>
+      <h2><span class="num">1</span>改成就</h2>
 
-      <h3>1.1 成就列表在哪</h3>
-      <p>搜索 <code>function renderAchievements(s)</code>（约 1829 行），会看到：</p>
+      <h3>1.1 位置</h3>
+      <p><code>assets/app.js</code> → 搜索 <code>function renderAchievements</code>（约 1829 行）。</p>
       <pre><button class="copy">复制</button><code><span class="k">const</span> list = [
   { icon: <span class="s">'🌱'</span>, name: <span class="s">'初次登场'</span>, desc: <span class="s">'完成注册并选择阵营'</span>, unlocked: <span class="k">true</span> },
   { icon: <span class="s">'♡'</span>,  name: <span class="s">'第一次点赞'</span>, desc: <span class="s">'为任意帖子点过赞'</span>,   unlocked: s.like &gt; 0 },
   { icon: <span class="s">'💬'</span>, name: <span class="s">'第一次发言'</span>, desc: <span class="s">'发表过评论'</span>,        unlocked: s.comment &gt; 0 },
-  { icon: <span class="s">'🔖'</span>, name: <span class="s">'第一次收藏'</span>, desc: <span class="s">'收藏过帖子'</span>,        unlocked: s.bookmark &gt; 0 },
-  { icon: <span class="s">'✉️'</span>, name: <span class="s">'第一封信'</span>,  desc: <span class="s">'给角色发过私信'</span>,     unlocked: s.message &gt; 0 },
-  { icon: <span class="s">'👥'</span>, name: <span class="s">'关注五人'</span>,  desc: <span class="s">'关注 5 个角色'</span>,      unlocked: s.follow &gt;= 5 },
-  { icon: <span class="s">'💫'</span>, name: <span class="s">'被回应'</span>,    desc: <span class="s">'被角色回复过私信'</span>,   unlocked: s.replied &gt; 0 },
-  { icon: <span class="s">'📅'</span>, name: <span class="s">'旅者'</span>,      desc: <span class="s">'加入满 7 天'</span>,        unlocked: s.joinedDays &gt;= 7 },
-  { icon: <span class="s">'🌟'</span>, name: <span class="s">'老旅者'</span>,    desc: <span class="s">'加入满 30 天'</span>,       unlocked: s.joinedDays &gt;= 30 },
-  { icon: <span class="s">'🏆'</span>, name: <span class="s">'资深旅者'</span>,  desc: <span class="s">'加入满 100 天'</span>,      unlocked: s.joinedDays &gt;= 100 },
-  { icon: <span class="s">'🔒'</span>, name: <span class="s">'无法注销'</span>,  desc: <span class="s">'尝试逃离 TALK，但被系统无情驳回。'</span>, unlocked: <span class="k">!!</span>s.cannot_leave },
 ];</code></pre>
-      <p><b>一行 = 一个成就</b>，四个字段：</p>
+      <p>一行 = 一个成就。</p>
       <table>
-        <tr><th>字段</th><th>作用</th><th>可以写什么</th></tr>
-        <tr><td><code>icon</code></td><td>图标</td><td>任意 emoji（🌱🏆🎖️），也可以是一小段 HTML</td></tr>
-        <tr><td><code>name</code></td><td>成就名</td><td>建议 ≤ 8 个字</td></tr>
-        <tr><td><code>desc</code></td><td>说明</td><td>建议 ≤ 20 个字</td></tr>
-        <tr><td><code>unlocked</code></td><td>解锁条件</td><td>一句判断，返回 true / false</td></tr>
+        <tr><th>字段</th><th>说明</th></tr>
+        <tr><td><code>icon</code></td><td>emoji，或一小段 HTML</td></tr>
+        <tr><td><code>name</code></td><td>成就名（≤8 字最好看）</td></tr>
+        <tr><td><code>desc</code></td><td>说明（≤20 字）</td></tr>
+        <tr><td><code>unlocked</code></td><td>条件，写成一句判断</td></tr>
       </table>
 
-      <h3>1.2 改图标</h3>
-      <p>把引号里的 emoji 换掉就行：</p>
-      <pre><button class="copy">复制</button><code>{ icon: <span class="s">'🎖️'</span>, name: <span class="s">'第一次点赞'</span>, desc: <span class="s">'为任意帖子点过赞'</span>, unlocked: s.like &gt; 0 },</code></pre>
-      <p>想更花哨可以用 HTML（外层单引号、内层双引号）：</p>
-      <pre><button class="copy">复制</button><code>{ icon: <span class="s">'&lt;span style="color:#E5484D"&gt;◆&lt;/span&gt;'</span>, name: <span class="s">'第一次点赞'</span>, desc: <span class="s">'为任意帖子点过赞'</span>, unlocked: s.like &gt; 0 },</code></pre>
-
-      <h3>1.3 改条件</h3>
-      <p>条件来自 <code>getUserStats()</code>（约 1814 行）返回的数据：</p>
+      <h3>1.2 能用的数据</h3>
+      <p>来自 <code>getUserStats</code>（约 1814 行）：</p>
       <table>
         <tr><th>变量</th><th>含义</th></tr>
-        <tr><td><code>s.like</code></td><td>点赞过的数量</td></tr>
-        <tr><td><code>s.comment</code></td><td>发表过的评论数</td></tr>
+        <tr><td><code>s.like</code></td><td>点赞数</td></tr>
+        <tr><td><code>s.comment</code></td><td>评论数</td></tr>
         <tr><td><code>s.bookmark</code></td><td>收藏数</td></tr>
-        <tr><td><code>s.message</code></td><td>发出的私信数</td></tr>
-        <tr><td><code>s.replied</code></td><td>被角色回复的私信数</td></tr>
-        <tr><td><code>s.follow</code></td><td>关注的<b>角色</b>数</td></tr>
+        <tr><td><code>s.message</code></td><td>私信数</td></tr>
+        <tr><td><code>s.replied</code></td><td>被角色回复数</td></tr>
+        <tr><td><code>s.follow</code></td><td>关注角色数</td></tr>
         <tr><td><code>s.joinedDays</code></td><td>加入天数</td></tr>
-        <tr><td><code>s.cannot_leave</code></td><td>是否触发过「注销彩蛋」</td></tr>
+        <tr><td><code>s.cannot_leave</code></td><td>是否触发过注销彩蛋</td></tr>
       </table>
-      <pre><button class="copy">复制</button><code><span class="c">// 原来：关注 5 个角色</span>
-{ icon: <span class="s">'👥'</span>, name: <span class="s">'关注五人'</span>, desc: <span class="s">'关注 5 个角色'</span>, unlocked: s.follow &gt;= 5 },
 
-<span class="c">// 改成：关注 10 个角色（名字和描述一起改）</span>
-{ icon: <span class="s">'👥'</span>, name: <span class="s">'关注十人'</span>, desc: <span class="s">'关注 10 个角色'</span>, unlocked: s.follow &gt;= 10 },</code></pre>
-
-      <h3>1.4 加一个新成就</h3>
-      <p>复制一行，改四个字段，放在你想让它出现的位置（越靠前越先显示）：</p>
-      <pre><button class="copy">复制</button><code><span class="c">// 点赞满 100 次</span>
+      <h3>1.3 例子</h3>
+      <pre><button class="copy">复制</button><code><span class="c">// 点赞满 100</span>
 { icon: <span class="s">'❤️‍🔥'</span>, name: <span class="s">'点赞狂人'</span>, desc: <span class="s">'点赞满 100 次'</span>, unlocked: s.like &gt;= 100 },
 
 <span class="c">// 注册满一年</span>
 { icon: <span class="s">'🎂'</span>, name: <span class="s">'一年旅者'</span>, desc: <span class="s">'加入满 365 天'</span>, unlocked: s.joinedDays &gt;= 365 },
 
-<span class="c">// 评论满 50 条</span>
-{ icon: <span class="s">'✍️'</span>, name: <span class="s">'笔耕不辍'</span>, desc: <span class="s">'发表 50 条评论'</span>, unlocked: s.comment &gt;= 50 },</code></pre>
-
-      <h3>1.5 常见错误</h3>
-      <table>
-        <tr><th>现象</th><th>原因</th><th>解决</th></tr>
-        <tr><td>整站白屏，控制台 <code>Unexpected token</code></td><td>少/多逗号、括号不配对</td><td>每行结尾 <code>},</code></td></tr>
-        <tr><td>白屏，<code>xxx is not defined</code></td><td><code>s.xxx</code> 写错</td><td>只用上面表格里的变量</td></tr>
-        <tr><td>成就永远不解锁</td><td>条件写反</td><td><code>&gt;=</code> 是「大于等于」</td></tr>
-        <tr><td>中文变乱码</td><td>文件存成 GBK</td><td>另存为 UTF-8</td></tr>
-        <tr><td>改了没效果</td><td>浏览器缓存</td><td><code>Ctrl + Shift + R</code></td></tr>
-      </table>
+<span class="c">// 改门槛：关注 5 人 → 10 人</span>
+{ icon: <span class="s">'👥'</span>, name: <span class="s">'关注十人'</span>, desc: <span class="s">'关注 10 个角色'</span>, unlocked: s.follow &gt;= 10 },</code></pre>
+      <p>位置决定顺序：越靠前越先显示。</p>
     </section>
 
+    <!-- ============================ 2 ============================ -->
     <section class="guide-section" id="s2">
       <h2><span class="num">2</span>改广告</h2>
 
-      <h3>2.1 推荐：只改 data/ads.json（不碰代码）</h3>
+      <h3>2.1 推荐：只改 data/ads.json</h3>
       <pre><button class="copy">复制</button><code>{
   <span class="k">"ads"</span>: [
     {
       <span class="k">"title"</span>: <span class="s">"大大大大刀"</span>,
-      <span class="k">"content"</span>: <span class="s">"就是大，就是好。"</span>,
-      <span class="k">"url"</span>: <span class="s">"https://example.com"</span>
-    },
-    {
-      <span class="k">"title"</span>: <span class="s">"太五日报"</span>,
-      <span class="k">"content"</span>: <span class="s">"每天三分钟，看懂这个世界。"</span>,
-      <span class="k">"url"</span>: <span class="s">"https://example.com/daily"</span>
+      <span class="k">"content"</span>: <span class="s">"就是大，就是好"</span>,
+      <span class="k">"postId"</span>: <span class="s">"2026-10-14-ad-001"</span>
     }
   ]
 }</code></pre>
       <table>
         <tr><th>字段</th><th>说明</th></tr>
-        <tr><td><code>title</code></td><td>粗体标题（一行）</td></tr>
-        <tr><td><code>content</code></td><td>副文案（一行，长了会换行）</td></tr>
-        <tr><td><code>url</code></td><td>点击跳转地址，<b>必须 https:// 开头</b></td></tr>
+        <tr><td><code>title</code></td><td>标题（一行）</td></tr>
+        <tr><td><code>content</code></td><td>副文案（一行）</td></tr>
+        <tr><td><code>postId</code></td><td><b>点了跳到哪篇帖子</b>（推荐填这个）</td></tr>
+        <tr><td><code>url</code></td><td>没有 postId 时的备用链接，可填 <code>post.html?id=xxx</code> 或 <code>https://…</code></td></tr>
+        <tr><td><code>image</code></td><td>可选，图片广告用</td></tr>
       </table>
-      <p>多条广告会在信息流里<b>随机轮播</b>，加一条就多一条。</p>
-      <div class="note"><b>安全提示：</b><code>url</code> 只接受 <code>http(s)://</code> 或站内路径（<code>/xxx</code>、<code>xxx.html</code>），<code>javascript:</code> 这类会被自动丢弃。</div>
+      <div class="note">现在广告是<b>整块可点</b>的，点一下直接进帖子页。</div>
 
-      <h3>2.2 想固定顺序 / 不随机</h3>
-      <p>搜索 <code>function renderAdCard()</code>（约 2842 行），找到：</p>
+      <h3>2.2 多条 / 固定顺序</h3>
+      <p>多条会随机轮播。想固定第一条：<code>app.js</code> 搜 <code>function renderAdCard</code>，把</p>
       <pre><button class="copy">复制</button><code><span class="k">const</span> ad = ADS[Math.floor(Math.random() * ADS.length)];</code></pre>
-      <p>永远取第一条：</p>
+      <p>改成：</p>
       <pre><button class="copy">复制</button><code><span class="k">const</span> ad = ADS[0];</code></pre>
-      <p>或者按顺序轮播：</p>
-      <pre><button class="copy">复制</button><code>window._adCursor = (window._adCursor || 0) % ADS.length;
-<span class="k">const</span> ad = ADS[window._adCursor++];</code></pre>
 
-      <h3>2.3 想换成图片广告</h3>
-      <pre><button class="copy">复制</button><code><span class="k">function</span> renderAdCard() {
-  <span class="k">if</span> (!ADS.length) <span class="k">return</span> <span class="s">''</span>;
-  <span class="k">const</span> ad = ADS[0];
-  <span class="k">return</span> `
-    &lt;div class="ad-card" onclick="location.href='${ad.url}'"&gt;
-      &lt;img src="${ad.image}" alt="${ad.title}" style="width:100%;border-radius:12px;display:block;"&gt;
-    &lt;/div&gt;
-  `;
+      <h3>2.3 关掉广告</h3>
+      <p><code>data/ads.json</code> 改成 <code>{ "ads": [] }</code>。</p>
+    </section>
+
+    <!-- ============================ 3 ============================ -->
+    <section class="guide-section" id="s3">
+      <h2><span class="num">3</span>加航线 / 加阵营</h2>
+
+      <h3>3.1 后台三步</h3>
+      <p>打开 <code>admin.html</code> → 左侧 <b>🗺️ 航线</b>：</p>
+      <ol>
+        <li><b>+ 新增航线</b> → 改名称、说明、排序、是否开放；</li>
+        <li><b>阵营表格</b>：图标 / 阵营名 / 称号 / 主题色 / 简介；展开「阵营介绍文案」可写长文；</li>
+        <li><b>题目</b>：每道题 2–4 个选项，每个选项必须绑定一个阵营。</li>
+      </ol>
+      <p>点 <b>保存</b> → 前台刷新生效。</p>
+      <div class="note">首次使用要先在 Supabase 执行 <code>sql/routes.sql</code>（或 <code>sql/一键安装.sql</code>）。没执行也不影响前台——会自动用内置的 417 / 240 两条航线。</div>
+
+      <h3>3.2 加了航线，哪些自动变</h3>
+      <p>注册选航线、答题、推荐、起名字、主题色、帖子/评论里的阵营图标与称号、论坛阵营隔离。</p>
+
+      <h3>3.3 哪些要你手动补</h3>
+      <table>
+        <tr><th>位置</th><th>补什么</th><th>不补的后果</th></tr>
+        <tr><td>🎭 角色管理</td><td>新建角色时「阵营」填新阵营名</td><td>该阵营没有角色与 NPC</td></tr>
+        <tr><td>📝 内容管理</td><td>给新阵营发帖</td><td>首页空</td></tr>
+        <tr><td>后台地点</td><td>改代码加 <code>ADMIN_LOCATIONS</code></td><td>发帖选不到地点</td></tr>
+        <tr><td><code>hotsearch</code> 表</td><td>补该阵营的热搜</td><td>右栏热搜为空</td></tr>
+      </table>
+
+      <h3>3.4 地点怎么加（唯一要改代码的）</h3>
+      <p><code>assets/admin.js</code> 第 10 行左右：</p>
+      <pre><button class="copy">复制</button><code><span class="k">const</span> ADMIN_LOCATIONS = {
+  <span class="s">'417号航线'</span>: [<span class="s">'绿林'</span>, <span class="s">'荒芜地'</span>],
+  <span class="s">'327号航线'</span>: [<span class="s">'你的地点A'</span>, <span class="s">'你的地点B'</span>]   <span class="c">// ← 加这行</span>
+};</code></pre>
+      <p>前台个人资料页也要能选的话，<code>assets/app.js</code> 搜 <code>const LOCATIONS</code> 同样加一行。</p>
+
+      <div class="warn">
+        <b>两条大坑：</b><br>
+        · <b>不要改阵营名</b>——玩家资料里存的是名字，改名会让老玩家对不上；要加就新增阵营。<br>
+        · <b>删航线前</b>先确认没有玩家的 <code>profiles.route</code> 指向它。
+      </div>
+    </section>
+
+    <!-- ============================ 4 ============================ -->
+    <section class="guide-section" id="s4">
+      <h2><span class="num">4</span>加节日</h2>
+
+      <h3>4.1 数据在哪</h3>
+      <p><code>data/events.json</code>：</p>
+      <pre><button class="copy">复制</button><code>{
+  <span class="k">"id"</span>: <span class="s">"elf-moon"</span>,
+  <span class="k">"name"</span>: <span class="s">"月亮节"</span>,
+  <span class="k">"route"</span>: <span class="s">"417号航线"</span>,
+  <span class="k">"factions"</span>: [<span class="s">"精灵"</span>],
+  <span class="k">"date"</span>: <span class="s">"08-13"</span>,
+  <span class="k">"days"</span>: 3,
+  <span class="k">"slogan"</span>: <span class="s">"长翼的月亮照亮每一颗迷路的草籽"</span>,
+  <span class="k">"greeting"</span>: <span class="s">"月影林的灯已经点亮，第 %d 夜，风会替你带路。"</span>,
+  <span class="k">"desc"</span>: <span class="s">"精灵节日。月影林整夜开放，月光祝福所有旅人。"</span>
 }</code></pre>
-      <p>同时给 <code>ads.json</code> 的每条广告加 <code>image</code> 字段：</p>
-      <pre><button class="copy">复制</button><code>{ <span class="k">"title"</span>: <span class="s">"太五日报"</span>, <span class="k">"content"</span>: <span class="s">""</span>, <span class="k">"image"</span>: <span class="s">"images/posts/b-1.webp"</span>, <span class="k">"url"</span>: <span class="s">"https://example.com"</span> }</code></pre>
+      <table>
+        <tr><th>字段</th><th>说明</th></tr>
+        <tr><td><code>id</code></td><td>唯一标识，英文，别重复</td></tr>
+        <tr><td><code>name</code></td><td>节日名（<b>节日帖的「事件」必须和它完全一致</b>）</td></tr>
+        <tr><td><code>route</code></td><td>属于哪条航线</td></tr>
+        <tr><td><code>factions</code></td><td>哪些阵营过这个节</td></tr>
+        <tr><td><code>date</code></td><td>月-日，写成 <code>08-13</code>；<code>11-1</code> 也能识别，但建议补零</td></tr>
+        <tr><td><code>days</code></td><td>持续几天，默认 3</td></tr>
+        <tr><td><code>slogan</code></td><td><b>横幅上的标语</b></td></tr>
+        <tr><td><code>greeting</code></td><td>自动祝福语，<code>%d</code> 会替换成第几天</td></tr>
+        <tr><td><code>desc</code></td><td>一句话说明</td></tr>
+      </table>
 
-      <h3>2.4 出现位置 / 频率 / 关掉</h3>
+      <h3>4.2 加一个新节日</h3>
+      <pre><button class="copy">复制</button><code>{
+  <span class="k">"id"</span>: <span class="s">"dwarf-forge"</span>,
+  <span class="k">"name"</span>: <span class="s">"锻造节"</span>,
+  <span class="k">"route"</span>: <span class="s">"417号航线"</span>,
+  <span class="k">"factions"</span>: [<span class="s">"矮人"</span>],
+  <span class="k">"date"</span>: <span class="s">"06-06"</span>,
+  <span class="k">"days"</span>: 3,
+  <span class="k">"slogan"</span>: <span class="s">"炉火不熄，锤声不止！"</span>,
+  <span class="k">"greeting"</span>: <span class="s">"锻造节第 %d 天，铁炉堡的炉子已经烧红了。"</span>,
+  <span class="k">"desc"</span>: <span class="s">"矮人节日。全城比试锻造，胜者可在高塔留名。"</span>
+}</code></pre>
+      <p>插到 <code>events.json</code> 的 <code>events</code> 数组里（注意<b>上一条结尾要有逗号</b>）。</p>
+
+      <h3>4.3 节日帖怎么发</h3>
+      <p>后台 → 内容管理 → 发帖 → 帖子类型 <b>论坛帖</b> → 选阵营 → <b>「事件」填节日名</b>（必须和 <code>name</code> 一模一样）。</p>
       <ul>
-        <li>出现在<b>首页信息流中间</b>和<b>帖子详情页</b>；</li>
-        <li>想更频繁：在 <code>renderHomePosts()</code> 里把调用 <code>renderAdCard()</code> 的那段复制一份；</li>
-        <li>想彻底关掉：把 <code>data/ads.json</code> 改成 <code>{ "ads": [] }</code>。</li>
+        <li>节日期间：自动置顶到该阵营论坛最上方；</li>
+        <li>非节日期间：正常显示，名字后面带 <code>🎉 节日名</code> 徽章；</li>
+        <li>以前「节日帖消失」的 bug 已经修好。</li>
       </ul>
 
-      <div class="warn"><b>合规提醒：</b>广告卡上的 <code>📢 广告</code> 标识请保留，这是避免「广告伪装成帖子」的关键；外链建议在落地页标注「离开本站」。</div>
-    </section>
+      <h3>4.4 三天横幅长什么样</h3>
+      <pre><code>第 2 / 3 天                      节日进行中
+🎉 月亮节
+「长翼的月亮照亮每一颗迷路的草籽」
+月影林的灯已经点亮，第 2 夜，风会替你带路。
+417号航线 · 精灵节日。月影林整夜开放。</code></pre>
 
-    <section class="guide-section" id="s3">
-      <h2><span class="num">3</span>顺带说一下：热搜和标签</h2>
+      <h3>4.5 现在的节日对照</h3>
       <table>
-        <tr><th>想改什么</th><th>改哪里</th></tr>
-        <tr><td>右栏热搜前几条</td><td>Supabase 表 <code>hotsearch</code>（后台「内容」页可改）</td></tr>
-        <tr><td>搜索页「其他人在搜」</td><td>自动统计（<code>search_terms</code> 表），不用手工维护</td></tr>
-        <tr><td>帖子标签</td><td>后台「内容」→ 编辑帖子 → 标签，用逗号分隔</td></tr>
-        <tr><td>阵营介绍文案</td><td><code>app.js</code> 搜 <code>FACTION_INTROS</code></td></tr>
+        <tr><th>航线</th><th>节日</th><th>阵营</th><th>日期</th></tr>
+        <tr><td>417</td><td>融合日</td><td>全部</td><td>04-17</td></tr>
+        <tr><td>417</td><td>交易日</td><td>矮人</td><td>03-20</td></tr>
+        <tr><td>417</td><td>月亮节</td><td>精灵</td><td>08-13</td></tr>
+        <tr><td>417</td><td>祝酒节</td><td>人类</td><td>09-15</td></tr>
+        <tr><td>417</td><td>祖灵夜</td><td>异人</td><td>11-01</td></tr>
+        <tr><td>240</td><td>立法日</td><td>240</td><td>07-19</td></tr>
+        <tr><td>240</td><td>圣诞节</td><td>240 / 246 / 240-1</td><td>12-25</td></tr>
       </table>
     </section>
 
-    <section class="guide-section" id="s4">
-      <h2><span class="num">4</span>上线流程</h2>
+    <!-- ============================ 5 ============================ -->
+    <section class="guide-section" id="s5">
+      <h2><span class="num">5</span>其他常用改动（速查）</h2>
+      <table>
+        <tr><th>想改什么</th><th>改哪里</th><th>备注</th></tr>
+        <tr><td>阵营介绍长文案</td><td>后台「航线」→ 阵营介绍文案</td><td>支持 <code>&lt;b&gt;</code> 加粗</td></tr>
+        <tr><td>阵营主题色</td><td>后台「航线」→ 主题色</td><td>新阵营自动生效</td></tr>
+        <tr><td>热搜内容</td><td>Supabase <code>hotsearch</code> 表</td><td>字段：faction / rank / text / url</td></tr>
+        <tr><td>帖子标签</td><td>后台发帖 → 标签（逗号分隔）</td><td>前台点 #标签 会聚合</td></tr>
+        <tr><td>敏感词</td><td><code>words/广告.txt</code>、<code>政治类.txt</code>、<code>色情类.txt</code>、<code>涉枪涉爆违法信息关键词.txt</code></td><td>文件名不能改，逗号或换行分隔</td></tr>
+        <tr><td>管理员邮箱</td><td><code>app.js</code> 与 <code>admin.js</code> 搜 <code>ADMIN_EMAILS</code></td><td>两处都要改</td></tr>
+        <tr><td>管理员身份（更稳）</td><td>Supabase <code>admins</code> 表 + <code>profiles.role='admin'</code></td><td>见 <code>sql/admin_roles.sql</code></td></tr>
+        <tr><td>静态页文案</td><td><code>about.html</code> / <code>disclaimer.html</code> / <code>privacy.html</code> / <code>terms.html</code> / <code>rules.html</code> / <code>sponsor.html</code></td><td>纯 HTML</td></tr>
+        <tr><td>404 页面</td><td><code>404.html</code></td><td>GitHub Pages 自动使用</td></tr>
+        <tr><td>快捷键</td><td><code>app.js</code> 搜「全局键盘快捷键」</td><td><code>/</code> <code>H</code> <code>N</code> <code>Esc</code> 空格 <code>Enter</code></td></tr>
+        <tr><td>评论额度</td><td><code>app.js</code> 搜「每帖最多评论3条」「每天最多评论10条」</td><td>两处一起改</td></tr>
+        <tr><td>私信额度</td><td>搜「本月剩余额度」</td><td>角色回复逻辑在旁边</td></tr>
+        <tr><td>注册 24 小时静默</td><td>搜 <code>interactBlockReason</code></td><td>改 <code>24 * 3600 * 1000</code> 这个数</td></tr>
+        <tr><td>首页手机热搜条</td><td>搜 <code>renderHotsearchStrip</code></td><td>取第一条热搜</td></tr>
+        <tr><td>推荐角色（注册后）</td><td>搜 <code>showRecommendedCharacters</code></td><td>取同阵营前 3 个</td></tr>
+        <tr><td>广告位招租占位</td><td><code>app.js</code> 搜「广告位招租」</td><td>帖子详情页</td></tr>
+        <tr><td>阵营介绍弹窗</td><td>后台航线的「长介绍」，或 <code>FACTION_INTROS</code></td><td>前者优先</td></tr>
+      </table>
+    </section>
+
+    <!-- ============================ 6 ============================ -->
+    <section class="guide-section" id="s6">
+      <h2><span class="num">6</span>出错了怎么查</h2>
+      <table>
+        <tr><th>现象</th><th>原因</th><th>解决</th></tr>
+        <tr><td>整站白屏</td><td>JSON 少逗号 / JS 少括号</td><td><code>F12</code> → Console 看第一条红字；改回上一版</td></tr>
+        <tr><td><code>xxx is not defined</code></td><td>变量名打错</td><td>只使用文档里列出的字段</td></tr>
+        <tr><td>改了没变化</td><td>浏览器缓存</td><td><code>Ctrl + Shift + R</code>；还不行换浏览器</td></tr>
+        <tr><td>中文变乱码</td><td>文件存成 GBK</td><td>VS Code 另存为 UTF-8</td></tr>
+        <tr><td>后台「航线」提示读不到表</td><td>没执行 <code>sql/routes.sql</code></td><td>去 Supabase SQL Editor 跑一次</td></tr>
+        <tr><td>节日不出现</td><td><code>date</code> 格式错 / <code>days</code> 太小</td><td>写成 <code>08-13</code>，<code>days</code> 填 3</td></tr>
+        <tr><td>节日帖不显示</td><td>「事件」名和 <code>name</code> 不一致</td><td>必须一模一样，含括号空格</td></tr>
+        <tr><td>广告点不动</td><td>没填 <code>postId</code> 且 <code>url</code> 非法</td><td>优先填 <code>postId</code></td></tr>
+        <tr><td>新阵营没图标/称号</td><td>角色/帖子的 <code>faction</code> 和阵营名不一致</td><td>检查后台里填的阵营名</td></tr>
+        <tr><td>手机端样式怪</td><td>只传了 js 没传 css</td><td>三个文件一起覆盖</td></tr>
+      </table>
+    </section>
+
+    <!-- ============================ 7 ============================ -->
+    <section class="guide-section" id="s7">
+      <h2><span class="num">7</span>上线流程</h2>
       <ol>
         <li>改文件；</li>
-        <li>本地打开 <code>index.html</code> 看一眼（或直接传 GitHub）；</li>
-        <li>上传仓库 → 等 1~2 分钟 GitHub Pages 构建；</li>
-        <li>强刷线上页面（<code>Ctrl / Cmd + Shift + R</code>）；</li>
+        <li>GitHub 仓库 → <b>Add file → Upload files</b> → 拖入 → <b>Commit changes</b>；</li>
+        <li>等 1~2 分钟；</li>
+        <li>打开网站按 <code>Ctrl + Shift + R</code>；</li>
         <li>手机上也看一眼。</li>
       </ol>
-      <h3>坏了怎么办</h3>
-      <ul>
-        <li>有 Git：<code>git checkout -- assets/app.js</code>；</li>
-        <li>没 Git：把改动前备份的文件覆盖回去；</li>
-        <li>只坏一个功能：<code>F12</code> → Console，第一条红色报错通常会直接给出行号。</li>
-      </ul>
+      <h3>回滚</h3>
+      <p>有 Git 就 <code>git checkout -- 文件</code>；没有就把备份覆盖回去。</p>
     </section>
 
-    <section class="guide-section" id="s5">
-      <h2><span class="num">5</span>自检清单</h2>
-      <ul class="check">
-        <li>页面能正常打开，控制台没有红色报错</li>
-        <li>个人主页成就数量显示正确（已解锁 X / Y）</li>
-        <li>新条件在「未达成」和「已达成」两种账号上都表现正确</li>
-        <li>广告文案没有错别字，链接能跳转</li>
-        <li>手机上广告 / 成就卡片没有溢出</li>
-        <li>强刷后仍然正常（排除缓存假象）</li>
-      </ul>
+    <!-- ============================ 8 ============================ -->
+    <section class="guide-section" id="s8">
+      <h2><span class="num">8</span>附录：三个常用数据格式</h2>
+
+      <h3>events.json</h3>
+      <pre><button class="copy">复制</button><code>{ <span class="k">"events"</span>: [ {
+  <span class="k">"id"</span>: <span class="s">"..."</span>, <span class="k">"name"</span>: <span class="s">"..."</span>, <span class="k">"route"</span>: <span class="s">"..."</span>,
+  <span class="k">"factions"</span>: [<span class="s">"..."</span>], <span class="k">"date"</span>: <span class="s">"MM-DD"</span>, <span class="k">"days"</span>: 3,
+  <span class="k">"slogan"</span>: <span class="s">"..."</span>, <span class="k">"greeting"</span>: <span class="s">"..."</span>, <span class="k">"desc"</span>: <span class="s">"..."</span>
+} ] }</code></pre>
+
+      <h3>ads.json</h3>
+      <pre><button class="copy">复制</button><code>{ <span class="k">"ads"</span>: [ {
+  <span class="k">"title"</span>: <span class="s">"..."</span>, <span class="k">"content"</span>: <span class="s">"..."</span>,
+  <span class="k">"postId"</span>: <span class="s">"..."</span>, <span class="k">"url"</span>: <span class="s">"..."</span>, <span class="k">"image"</span>: <span class="s">"..."</span>
+} ] }</code></pre>
+
+      <h3>routes 表（后台自动写，一般不用手改）</h3>
+      <pre><button class="copy">复制</button><code>{
+  <span class="k">"id"</span>: <span class="s">"417号航线"</span>,
+  <span class="k">"name"</span>: <span class="s">"417号航线"</span>,
+  <span class="k">"factions"</span>: [ { <span class="k">"key"</span>: <span class="s">"精灵"</span>, <span class="k">"title"</span>: <span class="s">"旅人"</span>, <span class="k">"icon"</span>: <span class="s">"🦌"</span>, <span class="k">"color"</span>: <span class="s">"#3F8F63"</span>, <span class="k">"desc"</span>: <span class="s">"..."</span>, <span class="k">"intro"</span>: <span class="s">"..."</span> } ],
+  <span class="k">"questions"</span>: [ { <span class="k">"q"</span>: <span class="s">"题目"</span>, <span class="k">"options"</span>: [ { <span class="k">"text"</span>: <span class="s">"选项"</span>, <span class="k">"faction"</span>: <span class="s">"精灵"</span> } ] } ]
+}</code></pre>
     </section>
 
-    <p class="guide-foot">本页不参与 SEO（noindex），仅管理员可见入口。</p>
+    <p class="guide-foot">本页不参与 SEO（noindex），只从后台侧栏「📘 改法教程」进入。</p>
   </main>
 </div>
 
