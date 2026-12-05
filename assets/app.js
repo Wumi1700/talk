@@ -136,6 +136,18 @@ const LOCATIONS = {
   '未知之地': ['未标记区域']
 };
 
+// 地区表：航线配置优先（后台「航线」页可改），缺失时退回内置常量
+function locationMap() {
+  const map = {};
+  (typeof ROUTE_LIST !== 'undefined' ? ROUTE_LIST : []).forEach(r => {
+    if (r.locations && r.locations.length) map[r.name || r.id] = r.locations;
+  });
+  Object.keys(LOCATIONS).forEach(k => {
+    if (!map[k] || !map[k].length) map[k] = LOCATIONS[k];
+  });
+  return map;
+}
+
 function parseLocation(str) {
   if (!str) return { region: '', detail: '' };
   const parts = str.split('·');
@@ -2736,8 +2748,9 @@ function initLocationSelectors() {
 
   const current = parseLocation(currentProfile.location);
 
+  const LOCS = locationMap();
   regionSel.innerHTML = '<option value="">选择航线 / 大区</option>' +
-    Object.keys(LOCATIONS).map(k =>
+    Object.keys(LOCS).map(k =>
       `<option value="${k}" ${k === current.region ? 'selected' : ''}>${k}</option>`
     ).join('');
 
@@ -2748,7 +2761,7 @@ function initLocationSelectors() {
       return;
     }
     detailSel.innerHTML = '<option value="">选择具体位置</option>' +
-      LOCATIONS[r].map(d =>
+      (LOCS[r] || []).map(d =>
         `<option value="${d}" ${d === current.detail ? 'selected' : ''}>${d}</option>`
       ).join('');
   };
@@ -2779,7 +2792,7 @@ function onRegionChange() {
     return;
   }
   detailSel.innerHTML = '<option value="">选择具体位置</option>' +
-    LOCATIONS[r].map(d => `<option value="${d}">${d}</option>`).join('');
+    (locationMap()[r] || []).map(d => `<option value="${d}">${d}</option>`).join('');
 }
 
 function showUsernameCooldown() {

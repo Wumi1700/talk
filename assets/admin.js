@@ -13,6 +13,33 @@ const ADMIN_LOCATIONS = {
   '无定所': ['流浪旅者', '无定所'],
   '未知之地': ['未标记区域']
 };
+// 当前可用的阵营（来自 routes 配置，读不到就用内置）
+function adminFactions() {
+  const out = [];
+  (EDIT_ROUTES || []).forEach(r => (r.factions || []).forEach(f => {
+    if (f && f.key && out.indexOf(f.key) === -1) out.push(f.key);
+  }));
+  if (!out.length) return ['精灵', '矮人', '人类', '异人', '240', '246', '240-1'];
+  return out;
+}
+
+// 阵营 → 航线（用于取地区）
+function adminRouteOfFaction(faction) {
+  return (EDIT_ROUTES || []).find(r => (r.factions || []).some(f => f.key === faction)) || null;
+}
+
+// 地区表：航线配置优先，缺失时退回内置常量
+function getAdminLocationMap() {
+  const map = {};
+  (EDIT_ROUTES || []).forEach(r => {
+    map[r.name || r.id] = r.locations || [];
+  });
+  Object.keys(ADMIN_LOCATIONS).forEach(k => {
+    if (!map[k] || !map[k].length) map[k] = ADMIN_LOCATIONS[k];
+  });
+  return map;
+}
+
 // ===== 从 app.js 复制的工具函数 =====
 function factionIcon(faction) {
   if (faction === '精灵') return '🦌';
@@ -100,6 +127,7 @@ async function checkAdmin() {
     return false;
   }
   ADMIN_VERIFIED = true;
+  try { EDIT_ROUTES = await fetchRoutesAdmin(); } catch (e) { EDIT_ROUTES = null; }
   $('#admin-email').textContent = user.email;
   try {
     const { data: chars } = await db.from('characters').select('*');
@@ -467,7 +495,8 @@ function switchCharTab(tab) {
   renderCharacters();
 }
 
-function openCharacterEditor(jsonStr) {
+function openCharacterEditor(jsonStr, preset) {
+  preset = preset || null;
   let c = null;
   if (jsonStr) {
     const raw = typeof jsonStr === 'string' ? JSON.parse(jsonStr) : jsonStr;
@@ -477,8 +506,10 @@ function openCharacterEditor(jsonStr) {
   const isNew = !c;
   const p = c || {
     handle: '', name: '', name_en: '', avatar: '', banner: '', bio: '',
-    base_followers: 0, following: 0, location: '', verified: '', faction: '',
-    is_npc: false, privacy: { follows: true, likes: true, bookmarks: true }
+    base_followers: 0, following: 0, location: '', verified: '',
+    faction: (preset && preset.faction) || '',
+    is_npc: !!(preset && preset.isNPC),
+    privacy: { follows: true, likes: true, bookmarks: true }
   };
 
   _charAvatarTmp = p.avatar || '';
@@ -541,31 +572,27 @@ function openCharacterEditor(jsonStr) {
 
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px;">
         <div>
-          <label style="font-size:12px;color:var(--muted);">阵营（留空=中立）</label>
-          <select id="ce-faction" style="width:100%;padding:8px;border:1px solid var(--border);border-radius:8px;margin-top:4px;background:#fff;">
+          <label style="font-size:12px;color:var(--muted);">阵营${preset ? '（在航线页新建，已锁定）' : '（留空=中立）'}</label>
+          <select id="ce-faction" ${preset ? 'disabled' : ''} style="width:100%;padding:8px;border:1px solid var(--border);border-radius:8px;margin-top:4px;background:${preset ? '#f5f5f5' : '#fff'};">
             <option value="" ${p.faction === '' ? 'selected' : ''}>中立</option>
-            <option value="精灵" ${p.faction === '精灵' ? 'selected' : ''}>🦌 精灵</option>
-            <option value="矮人" ${p.faction === '矮人' ? 'selected' : ''}>⚒️ 矮人</option>
-            <option value="人类" ${p.faction === '人类' ? 'selected' : ''}>⭐ 人类</option>
-            <option value="异人" ${p.faction === '异人' ? 'selected' : ''}>🌲 异人</option>
-            <option value="240" ${p.faction === '240' ? 'selected' : ''}>⚖️ 240</option>
-            <option value="246" ${p.faction === '246' ? 'selected' : ''}>🔳 246</option>
-            <option value="240-1" ${p.faction === '240-1' ? 'selected' : ''}>💥 240-1</option>
+            ${adminFactions().map(k => `<option value="${escAttr(k)}" ${p.faction === k ? 'selected' : ''}>${esc(k)}</option>`).join('')}
           </select>
         </div>
         <div>
           <label style="font-size:12px;color:var(--muted);">地点</label>
           <select id="ce-location" style="width:100%;padding:8px;border:1px solid var(--border);border-radius:8px;margin-top:4px;background:#fff;">
             <option value="">未选择</option>
-            ${Object.entries(ADMIN_LOCATIONS).map(([region, places]) => `
-              <optgroup label="${region}">
-                ${places.map(place => `<option value="${place}" ${p.location === place ? 'selected' : ''}>${place}</option>`).join('')}
+            ${Object.entries(getAdminLocationMap()).filter(([region]) => {
+              if (!preset || !preset.faction) return true;
+              const rt = adminRouteOfFaction(preset.faction);
+              return !rt || region === rt.name || region === rt.id;
+            }).map(([region, places]) => `
+              <optgroup label="${escAttr(region)}">
+                ${(places || []).map(place => `<option value="${escAttr(place)}" ${p.location === place ? 'selected' : ''}>${esc(place)}</option>`).join('')}
               </optgroup>
             `).join('')}
           </select>
         </div>
-      </div>
-
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px;">
         <div>
           <label style="font-size:12px;color:var(--muted);">基础粉丝数</label>
@@ -574,7 +601,7 @@ function openCharacterEditor(jsonStr) {
         <div>
           <label style="font-size:12px;color:var(--muted);">是否 NPC</label>
           <label style="display:flex;align-items:center;gap:6px;margin-top:10px;font-size:14px;">
-            <input id="ce-is-npc" type="checkbox" ${p.is_npc ? 'checked' : ''}> 是 NPC（不参与用户互动）
+            <input id="ce-is-npc" type="checkbox" ${p.is_npc ? 'checked' : ''} ${preset ? 'disabled' : ''}> 是 NPC（不参与用户互动）
           </label>
         </div>
       </div>
@@ -1494,7 +1521,7 @@ async function openPostEditor(postId, characterHandle, postType, defaultFaction)
           <div style="display:flex; gap:6px; margin-top:4px;">
             <select id="pe-loc-region" onchange="syncPostLocDetail()" style="flex:1;padding:8px;border:1px solid var(--border);border-radius:8px;background:#fff;">
               <option value="">-- 选大区 --</option>
-              ${Object.keys(ADMIN_LOCATIONS).map(r => `<option value="${r}" ${p.location && p.location.startsWith(r) ? 'selected' : ''}>${r}</option>`).join('')}
+              ${Object.keys(getAdminLocationMap()).map(r => `<option value="${escAttr(r)}" ${p.location && p.location.startsWith(r) ? 'selected' : ''}>${esc(r)}</option>`).join('')}
             </select>
             <select id="pe-loc-detail" style="flex:1;padding:8px;border:1px solid var(--border);border-radius:8px;background:#fff;">
               <!-- 这里由下面的 JS 动态填充 -->
@@ -1665,7 +1692,7 @@ function syncPostLocDetail(oldLocation = '') {
     return;
   }
   
-  const places = ADMIN_LOCATIONS[region] || [];
+  const places = getAdminLocationMap()[region] || [];
   detailSel.innerHTML = places.map(place => {
     // 如果旧数据里包含这个地点，就默认选中它
     const isSelected = oldLocation.includes(place) ? 'selected' : '';
@@ -2163,7 +2190,14 @@ function renderRoutesUI() {
             ${esc(r.name)} · ${r.factions.length}阵营 / ${r.questions.length}题${r.enabled === false ? '（停用）' : ''}
           </button>`).join('')}
         <button class="btn" onclick="addRoute()" style="font-size:13px;">+ 新增航线</button>
+        <button class="btn" onclick="importDefaultRoutes()" style="font-size:13px;">导入内置航线（417 / 240）</button>
       </div>
+      ${list.length ? '' : `
+        <div style="margin-top:14px;padding:14px 16px;border:1px dashed var(--border);border-radius:10px;font-size:13px;color:var(--text-muted);line-height:1.8;">
+          数据库里还没有航线。<br>
+          点上面的 <b>导入内置航线</b> 把 417 / 240 写进去，之后就能在这里编辑；<br>
+          或者点 <b>新增航线</b> 从零建一条。
+        </div>`}
     </div>
     <div id="route-editor"></div>
   `;
@@ -2191,7 +2225,8 @@ function addRoute() {
         { text: '选项一', faction: '阵营A' },
         { text: '选项二', faction: '阵营B' }
       ] }
-    ]
+    ],
+    locations: []
   });
   EDIT_ROUTE_ID = id;
   renderRoutesUI();
@@ -2215,9 +2250,11 @@ function renderRouteEditor() {
   const r = currentRoute();
   if (!box || !r) return;
 
+  const chars = Object.values(CHARACTERS || {});
+  const locs = r.locations || [];
   const factionOptions = r.factions.map(f => f.key);
   const selectFaction = (val) => `
-    <select style="${RT_INPUT}">
+    <select style="width:100%;box-sizing:border-box;padding:6px 8px;border:1px solid var(--border);border-radius:8px;font-size:12.5px;">
       ${factionOptions.map(k => `<option value="${escAttr(k)}" ${k === val ? 'selected' : ''}>${esc(k)}</option>`).join('')}
     </select>`;
 
@@ -2231,9 +2268,9 @@ function renderRouteEditor() {
         </div>
       </div>
 
-      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-top:16px;">
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-top:16px;">
         <div><label style="${RT_LABEL}">航线名称</label><input id="rt-name" style="${RT_INPUT}" value="${escAttr(r.name)}"></div>
-        <div><label style="${RT_LABEL}">排序（小的在前）</label><input id="rt-sort" type="number" style="${RT_INPUT}" value="${r.sort || 0}"></div>
+        <div><label style="${RT_LABEL}">排序（数字越小越靠前）</label><input id="rt-sort" type="number" style="${RT_INPUT}" value="${r.sort || 0}"></div>
         <div><label style="${RT_LABEL}">是否开放</label>
           <select id="rt-enabled" style="${RT_INPUT}">
             <option value="1" ${r.enabled !== false ? 'selected' : ''}>开放</option>
@@ -2246,82 +2283,141 @@ function renderRouteEditor() {
         <input id="rt-desc" style="${RT_INPUT}" value="${escAttr(r.description)}" placeholder="例如：奇幻大陆 · 精灵 / 矮人 / 人类 / 异人">
       </div>
 
-      <h3 style="margin-top:24px;font-size:15px;">阵营（${r.factions.length}）</h3>
-      <div style="overflow-x:auto;">
-        <table style="width:100%;border-collapse:collapse;font-size:13px;min-width:720px;">
-          <thead>
-            <tr style="text-align:left;color:var(--text-muted);">
-              <th style="padding:6px;width:60px;">图标</th>
-              <th style="padding:6px;width:130px;">阵营名</th>
-              <th style="padding:6px;width:110px;">称号</th>
-              <th style="padding:6px;width:90px;">主题色</th>
-              <th style="padding:6px;">简介</th>
-              <th style="padding:6px;width:50px;"></th>
-            </tr>
-          </thead>
-          <tbody>
-            ${r.factions.map((f, i) => `
-              <tr data-frow="${i}">
-                <td style="padding:6px;"><input data-fld="icon" style="${RT_INPUT}" value="${escAttr(f.icon || '')}"></td>
-                <td style="padding:6px;"><input data-fld="key" style="${RT_INPUT}" value="${escAttr(f.key || '')}"></td>
-                <td style="padding:6px;"><input data-fld="title" style="${RT_INPUT}" value="${escAttr(f.title || '')}"></td>
-                <td style="padding:6px;"><input data-fld="color" type="color" style="width:100%;height:34px;border:1px solid var(--border);border-radius:8px;background:#fff;" value="${escAttr(f.color || '#4C5BD4')}"></td>
-                <td style="padding:6px;"><input data-fld="desc" style="${RT_INPUT}" value="${escAttr(f.desc || '')}"></td>
-                <td style="padding:6px;"><button class="btn" style="font-size:12px;padding:4px 8px;color:#E5484D;" onclick="removeFaction(${i})">×</button></td>
-              </tr>`).join('')}
-          </tbody>
-        </table>
+      <!-- 阵营与角色 -->
+      <div class="rt-section">
+        <div class="rt-h">阵营与角色 <span class="rt-hint">点阵营展开，可以直接在里面建角色</span></div>
+        ${r.factions.length ? r.factions.map((f, fi) => {
+          const list = chars.filter(c => c.faction === f.key);
+          const main = list.filter(c => !c.isNPC);
+          const npcs = list.filter(c => c.isNPC);
+          return `
+          <details class="rf" ${r.factions.length <= 3 ? 'open' : ''}>
+            <summary class="rf-sum">
+              <span class="rf-title">${f.icon || '✦'} ${esc(f.name || f.key)}${f.title ? ` <em>${esc(f.title)}</em>` : ''}</span>
+              <span class="rf-meta">${main.length} 主要 · ${npcs.length} NPC</span>
+            </summary>
+            <div class="rf-body" data-frow="${fi}">
+              <div class="rf-btns">
+                <button class="btn" data-new-char="${escAttr(f.key)}" data-npc="0" style="font-size:12.5px;">+ 新建主要角色</button>
+                <button class="btn" data-new-char="${escAttr(f.key)}" data-npc="1" style="font-size:12.5px;">+ 新建 NPC</button>
+                <button class="btn" onclick="removeFaction(${fi})" style="font-size:12.5px;color:#E5484D;">删除阵营</button>
+              </div>
+
+              <div class="rf-group">
+                <div class="rf-glabel">主要角色（${main.length}）</div>
+                <div class="rf-chars">
+                  ${main.length ? main.map(c => `<button class="rf-chip" data-char="${escAttr(c.handle)}">${c.avatar ? `<img src="${escAttr(safeUrl(c.avatar))}" alt="">` : `<b>${esc((c.name || '?').slice(0, 1))}</b>`}<span>${esc(c.name)}</span><em>@${esc(c.handle)}</em></button>`).join('') : '<span class="rf-empty">还没有主要角色</span>'}
+                </div>
+              </div>
+
+              <div class="rf-group">
+                <div class="rf-glabel">NPC（${npcs.length}）</div>
+                <div class="rf-chars">
+                  ${npcs.length ? npcs.map(c => `<button class="rf-chip" data-char="${escAttr(c.handle)}">${c.avatar ? `<img src="${escAttr(safeUrl(c.avatar))}" alt="">` : `<b>${esc((c.name || '?').slice(0, 1))}</b>`}<span>${esc(c.name)}</span><em>@${esc(c.handle)}</em></button>`).join('') : '<span class="rf-empty">还没有 NPC</span>'}
+                </div>
+              </div>
+
+              <details class="rf-edit">
+                <summary>编辑阵营信息</summary>
+                <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px;margin-top:10px;">
+                  <div><label style="${RT_LABEL}">图标</label><input data-fld="icon" style="${RT_INPUT}" value="${escAttr(f.icon || '')}"></div>
+                  <div><label style="${RT_LABEL}">阵营名</label><input data-fld="key" style="${RT_INPUT}" value="${escAttr(f.key || '')}"></div>
+                  <div><label style="${RT_LABEL}">称号</label><input data-fld="title" style="${RT_INPUT}" value="${escAttr(f.title || '')}"></div>
+                  <div><label style="${RT_LABEL}">主题色</label><input data-fld="color" type="color" style="width:100%;height:34px;border:1px solid var(--border);border-radius:8px;background:#fff;" value="${escAttr(f.color || '#4C5BD4')}"></div>
+                  <div style="grid-column:1/-1;"><label style="${RT_LABEL}">简介</label><input data-fld="desc" style="${RT_INPUT}" value="${escAttr(f.desc || '')}"></div>
+                </div>
+                <div style="margin-top:10px;">
+                  <label style="${RT_LABEL}">阵营介绍长文案（显示在阵营介绍弹窗）</label>
+                  <textarea data-intro="${fi}" rows="3" style="${RT_INPUT}resize:vertical;" placeholder="可用 &lt;b&gt; 加粗">${esc(f.intro || '')}</textarea>
+                </div>
+              </details>
+            </div>
+          </details>`;
+        }).join('') : '<div class="rf-empty" style="padding:12px 0;">还没有阵营，点下面「+ 添加阵营」</div>'}
+        <button class="btn" style="margin-top:10px;font-size:13px;" onclick="addFactionRow()">+ 添加阵营</button>
       </div>
-      <button class="btn" style="margin-top:10px;font-size:13px;" onclick="addFactionRow()">+ 添加阵营</button>
 
-      ${(() => {
-        const keys = r.factions.map(f => f.key);
-        const chars = Object.values(CHARACTERS || {}).filter(c => keys.indexOf(c.faction) !== -1);
-        if (!chars.length) return `<div style="margin-top:12px;font-size:12px;color:var(--text-muted);">这条航线还没有角色。去「🎭 角色」里新建时，阵营填上面这些名字即可。</div>`;
-        return `<div style="margin-top:12px;">
-          <div style="font-size:12px;color:var(--text-muted);margin-bottom:6px;">这条航线下的角色（${chars.length}）</div>
-          <div style="display:flex;flex-wrap:wrap;gap:6px;">
-            ${chars.map(c => `<span style="font-size:12px;padding:3px 10px;border-radius:999px;background:var(--bg);border:1px solid var(--border);">${esc(c.name)} <span style="color:var(--text-muted);">@${esc(c.handle)}</span>${c.isNPC ? ' · NPC' : ''}</span>`).join('')}
-          </div>
-        </div>`;
-      })()}
-
-      <details style="margin-top:14px;">
-        <summary style="cursor:pointer;font-size:13px;font-weight:600;color:var(--text);">阵营介绍文案（点击展开，可留空）</summary>
-        <div style="margin-top:10px;">
-          ${r.factions.map((f, i) => `
-            <div style="margin-bottom:10px;">
-              <label style="${RT_LABEL}">${esc(f.key || ('阵营' + (i + 1)))}</label>
-              <textarea data-intro="${i}" rows="3" style="${RT_INPUT}resize:vertical;" placeholder="展示在「阵营介绍」弹窗里的长文案，可用 &lt;b&gt; 加粗">${esc(f.intro || '')}</textarea>
-            </div>`).join('')}
+      <!-- 地区 -->
+      <div class="rt-section">
+        <div class="rt-h">地区 <span class="rt-hint">发帖、角色资料里的「地点」都来自这里</span></div>
+        <div class="rt-locs">
+          ${locs.length ? locs.map((l, i) => `<span class="rt-loc">${esc(l)}<i data-del-loc="${i}" title="删除">×</i></span>`).join('') : '<span class="rf-empty">还没有地区</span>'}
         </div>
-      </details>
+        <div class="rt-loc-add">
+          <input id="rt-new-loc" placeholder="输入地区名，例如 绿林" style="${RT_INPUT}">
+          <button class="btn" onclick="addLocation()" style="font-size:13px;white-space:nowrap;">添加地区</button>
+        </div>
+      </div>
 
-      <h3 style="margin-top:24px;font-size:15px;">题目（${r.questions.length}）</h3>
-      <p style="font-size:12px;color:var(--text-muted);margin:6px 0 10px;">每道题 2-4 个选项，每个选项绑定一个阵营；玩家选哪个，哪个阵营加分。</p>
-      ${r.questions.map((q, qi) => `
-        <div class="card" data-qrow="${qi}" style="background:var(--bg);margin-bottom:10px;">
-          <div style="display:flex;gap:8px;align-items:center;">
-            <span style="font-size:12px;color:var(--text-muted);flex:none;">第 ${qi + 1} 题</span>
-            <input data-qtext style="${RT_INPUT}" value="${escAttr(q.q || '')}" placeholder="题干">
-            <button class="btn" style="font-size:12px;padding:4px 8px;color:#E5484D;flex:none;" onclick="removeQuestion(${qi})">×</button>
-          </div>
-          <div style="margin-top:8px;display:flex;flex-direction:column;gap:6px;">
-            ${(q.options || []).map((o, oi) => `
-              <div style="display:flex;gap:6px;align-items:center;">
-                <input data-opt="${oi}" data-opt-text style="${RT_INPUT}" value="${escAttr(o.text || '')}" placeholder="选项文字">
-                <div style="width:140px;flex:none;" data-opt="${oi}" data-opt-faction>${selectFaction(o.faction)}</div>
-              </div>`).join('')}
-          </div>
-        </div>`).join('')}
-      <button class="btn" style="font-size:13px;" onclick="addQuestionRow()">+ 添加题目</button>
+      <!-- 题目 -->
+      <div class="rt-section">
+        <div class="rt-h">题目 <span class="rt-hint">每题 2–4 个选项，每个选项绑定一个阵营</span></div>
+        ${r.questions.map((q, qi) => `
+          <div class="rt-q" data-qrow="${qi}">
+            <div style="display:flex;gap:8px;align-items:center;">
+              <span class="rt-qno">第 ${qi + 1} 题</span>
+              <input data-qtext style="${RT_INPUT}" value="${escAttr(q.q || '')}" placeholder="题干">
+              <button class="btn" style="font-size:12px;padding:4px 8px;color:#E5484D;flex:none;" onclick="removeQuestion(${qi})">×</button>
+            </div>
+            <div style="margin-top:8px;display:flex;flex-direction:column;gap:6px;">
+              ${(q.options || []).map((o, oi) => `
+                <div style="display:flex;gap:6px;align-items:center;">
+                  <input data-opt="${oi}" data-opt-text style="${RT_INPUT}" value="${escAttr(o.text || '')}" placeholder="选项文字">
+                  <div style="width:130px;flex:none;" data-opt="${oi}" data-opt-faction>${selectFaction(o.faction)}</div>
+                </div>`).join('')}
+            </div>
+          </div>`).join('')}
+        <button class="btn" style="font-size:13px;" onclick="addQuestionRow()">+ 添加题目</button>
+      </div>
 
       <div style="margin-top:20px;padding-top:14px;border-top:1px solid var(--border);font-size:12px;color:var(--text-muted);line-height:1.8;">
         提示：阵营名（key）会写进玩家的 profile，改名前请确认没有玩家已经在用。<br>
-        新增航线后，记得在「内容管理」里给这个阵营准备角色和帖子。
+        角色、地区都可以在这页直接维护，不用再跑去「角色」页选阵营。
       </div>
     </div>
   `;
+
+  // 绑定（用 data 属性，避免名字里带引号时截断）
+  box.querySelectorAll('[data-new-char]').forEach((b) => {
+    b.onclick = () => newCharacterInFaction(b.getAttribute('data-new-char'), b.getAttribute('data-npc') === '1');
+  });
+  box.querySelectorAll('[data-char]').forEach((b) => {
+    b.onclick = () => {
+      const c = (CHARACTERS || {})[b.getAttribute('data-char')];
+      if (c) openCharacterEditor(JSON.stringify(c));
+    };
+  });
+  box.querySelectorAll('[data-del-loc]').forEach((b) => {
+    b.onclick = () => removeLocation(Number(b.getAttribute('data-del-loc')));
+  });
+  const locInput = document.getElementById('rt-new-loc');
+  if (locInput) locInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); addLocation(); }
+  });
+}
+
+function newCharacterInFaction(factionKey, isNPC) {
+  if (!factionKey) return;
+  openCharacterEditor(null, { faction: factionKey, isNPC: !!isNPC });
+}
+
+function addLocation() {
+  const r = collectRouteFromDOM();
+  if (!r) return;
+  const input = document.getElementById('rt-new-loc');
+  const v = input ? String(input.value || '').trim() : '';
+  if (!v) return showToast('先输入地区名');
+  r.locations = r.locations || [];
+  if (r.locations.indexOf(v) !== -1) return showToast('这个地区已经存在');
+  r.locations.push(v);
+  renderRouteEditor();
+}
+
+function removeLocation(i) {
+  const r = collectRouteFromDOM();
+  if (!r) return;
+  r.locations = (r.locations || []).filter((_, idx) => idx !== i);
+  renderRouteEditor();
 }
 
 function collectRouteFromDOM() {
@@ -2331,6 +2427,7 @@ function collectRouteFromDOM() {
   r.description = (document.getElementById('rt-desc').value || '').trim();
   r.sort = Number(document.getElementById('rt-sort').value) || 0;
   r.enabled = document.getElementById('rt-enabled').value === '1';
+  r.locations = Array.isArray(r.locations) ? r.locations : [];
 
   r.factions = [...document.querySelectorAll('[data-frow]')].map((row, i) => {
     const val = (k) => (row.querySelector('[data-fld="' + k + '"]') || {}).value || '';
@@ -2411,6 +2508,7 @@ async function saveRoute() {
     sort: r.sort,
     factions: r.factions,
     questions: r.questions,
+    locations: r.locations || [],
     updated_at: new Date().toISOString()
   });
   if (error) return showToast('保存失败：' + error.message);
@@ -2430,4 +2528,34 @@ async function deleteRoute() {
   EDIT_ROUTE_ID = null;
   showToast('已删除');
   renderRoutesUI();
+}
+
+// 把内置的 417 / 240 写入数据库（已存在的跳过）
+async function importDefaultRoutes() {
+  if (!requireAdmin()) return;
+  if (!confirm('把内置的 417 / 240 两条航线写入数据库？已存在的同名航线会被跳过。')) return;
+  try {
+    const res = await fetch('data/routes-default.json');
+    const data = await res.json();
+    const rows = (data.routes || []).map(r => ({
+      id: r.id,
+      name: r.name,
+      description: r.description || '',
+      enabled: r.enabled !== false,
+      sort: r.sort || 0,
+      factions: r.factions || [],
+      questions: r.questions || [],
+      locations: r.locations || [],
+      updated_at: new Date().toISOString()
+    }));
+    if (!rows.length) return showToast('默认数据为空');
+    const { error } = await db.from('routes').upsert(rows, { onConflict: 'id', ignoreDuplicates: true });
+    if (error) return showToast('导入失败：' + error.message);
+    showToast('已导入 ' + rows.length + ' 条航线');
+    EDIT_ROUTES = await fetchRoutesAdmin();
+    EDIT_ROUTE_ID = EDIT_ROUTES.length ? EDIT_ROUTES[0].id : null;
+    renderRoutesUI();
+  } catch (e) {
+    showToast('导入失败：' + (e.message || e));
+  }
 }
