@@ -144,6 +144,8 @@ function parseLocation(str) {
 
 // ===== 阵营称号 =====
 function factionTitle(faction) {
+  const cfg = factionInfo(faction);
+  if (cfg && cfg.title) return cfg.title;
   if (faction === '精灵') return '旅人';
   if (faction === '矮人') return '锻造学徒';
   if (faction === '人类') return '见习法师';
@@ -154,6 +156,8 @@ function factionTitle(faction) {
 
 // ===== 阵营图标 =====
 function factionIcon(faction) {
+  const cfg = factionInfo(faction);
+  if (cfg && cfg.icon) return cfg.icon;
   if (faction === '精灵') return '🦌';
   if (faction === '矮人') return '⚒️';
   if (faction === '人类') return '⭐';
@@ -177,6 +181,19 @@ function applyFactionTheme() {
   else if (f === '人类') document.body.classList.add('faction-human');
   else if (f === '异人') document.body.classList.add('faction-alien');
   else if (f === '240' || f === '246' || f === '240-1') document.body.classList.add('faction-240');
+
+  // 后台新增的阵营没有对应的 CSS 类 → 直接用配置里的颜色写进 CSS 变量
+  const cfg = factionInfo(f);
+  if (cfg && cfg.color && !BUILTIN_THEME_KEYS[f]) {
+    const body = document.body.style;
+    body.setProperty('--accent', cfg.color);
+    body.setProperty('--accent-deep', shiftHex(cfg.color, -0.22));
+    body.setProperty('--accent-weak', cfg.weak || shiftHex(cfg.color, 0.88));
+    body.setProperty('--comment-bg', shiftHex(cfg.color, 0.84));
+    body.setProperty('--primary', cfg.color);
+    body.setProperty('--primary-dark', shiftHex(cfg.color, -0.22));
+    body.setProperty('--primary-light', cfg.weak || shiftHex(cfg.color, 0.88));
+  }
 }
 
 function relativeTime(dateStr) {
@@ -454,6 +471,7 @@ let _checkUserPromise = null;
 async function checkUser() {
   if (_checkUserPromise) return _checkUserPromise;
   _checkUserPromise = (async () => {
+    try { await loadRoutes(); } catch (e) {}
     const { data: { user } } = await db.auth.getUser();
     currentUser = user;
     if (user) {
@@ -512,169 +530,478 @@ function closeAuthModal() {
   if (m) m.style.display = 'none';
 }
 
-function openFactionModal(isChange = false) {
-  const m = document.getElementById('faction-modal');
-  if (!m) {
-    showToast('页面未加载弹窗，请刷新');
-    return;
+// ===== 4.1 航线 / 阵营 / 题目（配置驱动） =====
+// 数据来源：Supabase 表 routes（后台「航线」页可编辑）。
+// 表不存在或为空时，自动退回内置的 417 / 240 两条航线，保证不白屏。
+
+let ROUTE_LIST = [];
+let ROUTE_MAP = {};
+
+const BUILTIN_THEME_KEYS = { '精灵': 1, '矮人': 1, '人类': 1, '异人': 1, '240': 1 };
+
+function builtinRouteConfig() {
+  const f417 = ['精灵', '矮人', '人类', '异人'];
+  const f240 = ['240', '246', '240-1'];
+  const meta = {
+    '精灵': { title: '旅人', icon: '🦌', desc: '森林、弓与风', color: '#3F8F63', weak: '#E8F4ED' },
+    '矮人': { title: '锻造学徒', icon: '⚒️', desc: '熔炉、塔与铁', color: '#A9763F', weak: '#F7EFE4' },
+    '人类': { title: '见习法师', icon: '⭐', desc: '学院、书与火', color: '#3E6BA0', weak: '#E9F0F9' },
+    '异人': { title: '泥娃娃', icon: '🌲', desc: '荒野、部落与本能', color: '#7B5BA8', weak: '#F1EBF9' },
+    '240': { title: '人类', icon: '⚖️', desc: '上城与下城，法与乱', color: '#B8912A', weak: '#FAF3DC' },
+    '246': { title: '规训者', icon: '🔳', desc: '只有方，没有圆', color: '#B8912A', weak: '#FAF3DC' },
+    '240-1': { title: '人类', icon: '💥', desc: '正常又不正常的社会', color: '#B8912A', weak: '#FAF3DC' }
+  };
+  const build = (keys) => keys.map(k => ({
+    key: k,
+    name: k,
+    title: (meta[k] || {}).title || '',
+    icon: (meta[k] || {}).icon || '✦',
+    desc: (meta[k] || {}).desc || '',
+    intro: FACTION_INTROS[k] || '',
+    color: (meta[k] || {}).color || '',
+    weak: (meta[k] || {}).weak || ''
+  }));
+  return [
+    { id: '417号航线', name: '417号航线', description: '奇幻大陆 · 精灵 / 矮人 / 人类 / 异人', enabled: true, sort: 10, factions: build(f417), questions: QUIZ_DATA['417号航线'] || [] },
+    { id: '240号航线', name: '240号航线', description: '现实社会 · 240 / 246 / 240-1', enabled: true, sort: 20, factions: build(f240), questions: QUIZ_DATA['240号航线'] || [] }
+  ];
+}
+
+function normalizeRoute(r) {
+  return {
+    id: r.id || r.name,
+    name: r.name || r.id,
+    description: r.description || '',
+    enabled: r.enabled !== false,
+    sort: Number(r.sort) || 0,
+    questions: Array.isArray(r.questions) ? r.questions : [],
+    factions: (Array.isArray(r.factions) ? r.factions : []).map(f => ({
+      key: f.key || f.name,
+      name: f.name || f.key,
+      title: f.title || '',
+      icon: f.icon || '✦',
+      desc: f.desc || '',
+      intro: f.intro || '',
+      color: f.color || '',
+      weak: f.weak || ''
+    }))
+  };
+}
+
+async function loadRoutes(force) {
+  if (ROUTE_LIST.length && !force) return ROUTE_LIST;
+  let list = null;
+  try {
+    const { data, error } = await db.from('routes').select('*').order('sort', { ascending: true });
+    if (!error && data && data.length) list = data.map(normalizeRoute);
+  } catch (e) {}
+  if (!list || !list.length) list = builtinRouteConfig();
+  ROUTE_LIST = list.slice().sort((a, b) => a.sort - b.sort);
+  ROUTE_MAP = {};
+  ROUTE_LIST.forEach(r => { ROUTE_MAP[r.id] = r; });
+  return ROUTE_LIST;
+}
+
+function factionInfo(key) {
+  if (!key) return null;
+  for (const r of ROUTE_LIST) {
+    const f = r.factions.find(x => x.key === key || x.name === key);
+    if (f) return f;
   }
-  factionChangeMode = !!isChange;
-  m.innerHTML = '<div id="faction-modal-content" style="background:#fff;padding:24px;border-radius:12px;width:90%;max-width:520px;max-height:85vh;overflow-y:auto;box-sizing:border-box;"></div>';
+  return null;
+}
+
+function routeHasFaction(route, key) {
+  return !!route && route.factions.some(f => f.key === key || f.name === key);
+}
+
+// 颜色微调：pct 为负变深、为正变浅
+function shiftHex(hex, pct) {
+  const h = String(hex || '').replace('#', '');
+  if (h.length !== 6) return hex;
+  const num = parseInt(h, 16);
+  let r = (num >> 16) & 255, g = (num >> 8) & 255, b = num & 255;
+  const f = (v) => Math.max(0, Math.min(255, Math.round(v + (pct > 0 ? (255 - v) : v) * pct)));
+  r = f(r); g = f(g); b = f(b);
+  return '#' + ((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1);
+}
+
+let factionFlow = null;
+
+const FX_TXT = 'var(--text, #14171F)';
+const FX_MUTED = 'var(--text-muted, #6B7C8C)';
+const FX_LINE = 'var(--border, #E6E8EC)';
+const FX_MAIN = 'var(--primary-dark, #3B3B47)';
+const FX_TINT = 'var(--primary-light, #EEF0F4)';
+
+function fxEl(id) { return document.getElementById(id); }
+
+function fxShell(inner) {
+  const m = fxEl('faction-modal');
+  if (!m) return;
+  let c = fxEl('faction-modal-content');
+  if (!c) {
+    c = document.createElement('div');
+    c.id = 'faction-modal-content';
+    m.appendChild(c);
+  }
+  c.setAttribute('style', 'background:#fff;border-radius:16px;width:min(92vw,520px);max-height:86vh;overflow-y:auto;box-sizing:border-box;padding:24px;box-shadow:0 24px 60px rgba(16,24,40,.22);');
+  c.innerHTML = inner;
   m.style.display = 'flex';
+  m.style.alignItems = 'center';
+  m.style.justifyContent = 'center';
+  m.style.padding = '16px';
+  m.style.boxSizing = 'border-box';
+  m.style.zIndex = '1000';
+  m.style.pointerEvents = 'auto';
+}
+
+function fxSteps(active) {
+  const bar = [1, 2, 3, 4].map(i =>
+    `<span style="flex:1;height:4px;border-radius:2px;background:${i <= active ? 'var(--primary, #5E5E6B)' : FX_LINE};"></span>`
+  ).join('');
+  return `<div style="display:flex;gap:6px;margin-bottom:20px;">${bar}</div>`;
+}
+
+function fxTitle(text, sub) {
+  return `<div style="font-size:19px;font-weight:800;color:${FX_TXT};letter-spacing:.3px;">${text}</div>
+          ${sub ? `<div style="font-size:13px;color:${FX_MUTED};line-height:1.7;margin:8px 0 18px;">${sub}</div>` : ''}`;
+}
+
+function fxBtn(label, onclick) {
+  return `<button type="button" onclick="${onclick}" style="
+    width:100%;box-sizing:border-box;padding:14px 16px;border-radius:12px;
+    border:1px solid var(--primary, #5E5E6B);background:var(--primary, #5E5E6B);
+    color:#fff;font-size:15px;font-weight:600;text-align:left;cursor:pointer;
+    display:flex;align-items:center;gap:10px;margin-bottom:10px;font-family:inherit;">${label}</button>`;
+}
+
+function fxLink(label, onclick) {
+  return `<button type="button" onclick="${onclick}" style="
+    background:none;border:0;padding:10px 0;color:${FX_MUTED};
+    font-size:13.5px;cursor:pointer;font-family:inherit;">${label}</button>`;
+}
+
+/* ---------- 步骤 1：选航线 ---------- */
+function fxWire() {
+  const c = fxEl('faction-modal-content');
+  if (!c) return;
+  c.querySelectorAll('[data-route]').forEach((b) => { b.onclick = () => startQuiz(b.getAttribute('data-route')); });
+  c.querySelectorAll('[data-pick]').forEach((b) => { b.onclick = () => pickFaction(b.getAttribute('data-pick')); });
+}
+
+function openFactionModal(isChange = false) {
+  const m = fxEl('faction-modal');
+  if (!m) { showToast('页面未加载弹窗，请刷新'); return; }
+  factionChangeMode = !!isChange;
+  factionFlow = {
+    isChange: !!isChange,
+    routeId: null,
+    questions: [],
+    qIndex: 0,
+    answers: [],
+    scores: {},
+    recommended: [],
+    faction: null,
+    saving: false
+  };
+  m.innerHTML = '';   // 清掉 HTML 里写死的旧版弹窗，避免两个弹窗叠在一起
   renderRouteSelection();
 }
 
 function renderRouteSelection() {
-  const c = document.getElementById('faction-modal-content');
-  if (!c) return;
-  c.innerHTML = `
-    <h2 style="margin-bottom:10px;color:var(--primary-dark);">${factionChangeMode ? '重新选择航线' : '选择你的航线'}</h2>
-    <p style="font-size:13px;color:var(--muted);margin-bottom:16px;line-height:1.7;">
-      两条航线，两种人生。<br>
-      选定后 3 个月内不可更改。
-    </p>
-    <div style="display:flex;flex-direction:column;gap:10px;">
-      <button class="btn" onclick="startQuiz('417号航线')" style="padding:16px;font-size:15px;text-align:left;">
-        <b>417号航线</b>
-        <div style="font-size:12px;color:var(--muted);margin-top:4px;">奇幻大陆 · 精灵 / 矮人 / 人类 / 异人</div>
-      </button>
-      <button class="btn" onclick="startQuiz('240号航线')" style="padding:16px;font-size:15px;text-align:left;">
-        <b>240号航线</b>
-        <div style="font-size:12px;color:var(--muted);margin-top:4px;">现实社会 · 240 / 246 / 240-1</div>
-      </button>
-      <button class="btn" disabled style="padding:16px;font-size:15px;text-align:left;opacity:0.4;cursor:not-allowed;">
-        <b>327号航线</b>
-        <div style="font-size:12px;color:var(--muted);margin-top:4px;">未开放</div>
-      </button>
-      <button class="btn" disabled style="padding:16px;font-size:15px;text-align:left;opacity:0.4;cursor:not-allowed;">
-        <b>493号航线</b>
-        <div style="font-size:12px;color:var(--muted);margin-top:4px;">未开放</div>
-      </button>
-      <button class="btn" disabled style="padding:16px;font-size:15px;text-align:left;opacity:0.4;cursor:not-allowed;">
-        <b>361号航线</b>
-        <div style="font-size:12px;color:var(--muted);margin-top:4px;">未开放</div>
-      </button>
+  if (!factionFlow) factionFlow = { isChange: factionChangeMode, scores: {} };
+  factionFlow.step = 'route';
+
+  const routes = ROUTE_LIST.length ? ROUTE_LIST : builtinRouteConfig();
+  if (!ROUTE_LIST.length) { ROUTE_LIST = routes; routes.forEach(r => { ROUTE_MAP[r.id] = r; }); }
+
+  fxShell(`
+    ${fxSteps(1)}
+    ${fxTitle(factionChangeMode ? '重新选择航线' : '选择你的航线',
+              '航线决定你所在的世界，也决定你能遇到谁。<br>选定后 3 个月内不可更改。')}
+    <div>
+      ${routes.map(r => {
+        if (r.enabled === false) {
+          return `<div style="width:100%;box-sizing:border-box;padding:16px;margin-bottom:10px;border:1px dashed ${FX_LINE};border-radius:12px;opacity:.45;">
+            <div style="font-size:15px;font-weight:700;color:${FX_TXT};">${esc(r.name)}</div>
+            <div style="font-size:12.5px;color:${FX_MUTED};margin-top:4px;">未开放</div>
+          </div>`;
+        }
+        return `<button type="button" data-route="${escAttr(r.id)}" style="
+          width:100%;box-sizing:border-box;padding:16px;margin-bottom:10px;
+          border:1px solid ${FX_LINE};border-radius:12px;background:#fff;
+          text-align:left;cursor:pointer;font-family:inherit;">
+          <div style="font-size:15px;font-weight:700;color:${FX_TXT};">${esc(r.name)}</div>
+          <div style="font-size:12.5px;color:${FX_MUTED};margin-top:4px;">${esc(r.description || r.factions.map(f => f.name).join(' / '))}</div>
+        </button>`;
+      }).join('')}
     </div>
-  `;
+    <div style="margin-top:8px;text-align:center;">${fxLink('先不选，关闭', 'closeFactionModal()')}</div>
+  `);
+  fxWire();
 }
 
-function startQuiz(route) {
-  const questions = QUIZ_DATA[route];
-  if (!questions) return showToast('该航线暂未开放');
-  quizState = {
-    route: route,
-    questions: questions.map(q => ({
-      q: q.q,
-      options: shuffle([...q.options])
-    })),
-    current: 0,
-    scores: {}
-  };
+/* ---------- 步骤 2：答题 ---------- */
+function startQuiz(routeId) {
+  const route = ROUTE_MAP[routeId] || (builtinRouteConfig().find(r => r.id === routeId));
+  if (!route) return showToast('该航线暂未开放');
+  if (!route.questions || !route.questions.length) return showToast('这条航线还没有配置题目');
+
+  factionFlow = factionFlow || { isChange: factionChangeMode };
+  factionFlow.routeId = routeId;
+  factionFlow.routeName = route.name;
+  factionFlow.questions = route.questions.map(q => ({ q: q.q, options: shuffle([...(q.options || [])]) }));
+  factionFlow.qIndex = 0;
+  factionFlow.scores = {};
+  factionFlow.answers = [];
+  factionFlow.recommended = [];
+  factionFlow.faction = null;
   renderQuizQuestion();
 }
 
 function renderQuizQuestion() {
-  const c = document.getElementById('faction-modal-content');
-  if (!c || !quizState) return;
-  const { questions, current } = quizState;
-  if (current >= questions.length) {
-    renderQuizResult();
-    return;
-  }
-  const q = questions[current];
-  c.innerHTML = `
-    <div style="font-size:12px;color:var(--muted);margin-bottom:8px;">${quizState.route} · 第 ${current + 1} / ${questions.length} 题</div>
-    <h3 style="margin-bottom:18px;font-size:17px;line-height:1.5;">${q.q}</h3>
-    <div style="display:flex;flex-direction:column;gap:10px;">
-      ${q.options.map((o, i) => `
-        <button class="btn" onclick="answerQuestion(${i})" style="padding:14px;font-size:14px;text-align:left;">${o.text}</button>
-      `).join('')}
+  const f = factionFlow;
+  if (!f) return;
+  f.step = 'quiz';
+  if (f.qIndex >= f.questions.length) return renderQuizResult();
+
+  const q = f.questions[f.qIndex];
+  const total = f.questions.length;
+  const percent = Math.round((f.qIndex / total) * 100);
+
+  fxShell(`
+    ${fxSteps(2)}
+    <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;color:${FX_MUTED};margin-bottom:8px;">
+      <span>${esc(f.routeName || '')}</span><span>第 ${f.qIndex + 1} / ${total} 题</span>
     </div>
-  `;
+    <div style="height:6px;border-radius:3px;background:${FX_LINE};overflow:hidden;margin-bottom:20px;">
+      <div style="height:100%;width:${percent}%;background:var(--primary, #5E5E6B);transition:width .25s;"></div>
+    </div>
+    <div style="font-size:17px;font-weight:700;line-height:1.55;color:${FX_TXT};margin-bottom:18px;">${esc(q.q)}</div>
+    <div>
+      ${q.options.map((o, i) => `
+        <button type="button" onclick="answerQuestion(${i})" style="
+          width:100%;box-sizing:border-box;padding:14px 16px;margin-bottom:10px;
+          border:1px solid ${FX_LINE};border-radius:12px;background:#fff;
+          color:${FX_TXT};font-size:14.5px;text-align:left;cursor:pointer;font-family:inherit;">
+          ${esc(o.text)}
+        </button>`).join('')}
+    </div>
+    <div style="display:flex;justify-content:space-between;margin-top:6px;">
+      ${f.qIndex > 0 ? fxLink('← 上一题', 'prevQuestion()') : fxLink('← 换条航线', 'renderRouteSelection()')}
+      ${fxLink('重新开始', 'restartQuiz()')}
+    </div>
+  `);
 }
 
 function answerQuestion(optionIndex) {
-  const q = quizState.questions[quizState.current];
-  const opt = q.options[optionIndex];
-  quizState.scores[opt.faction] = (quizState.scores[opt.faction] || 0) + 3;
-  quizState.current++;
+  const f = factionFlow;
+  if (!f || !f.questions[f.qIndex]) return;
+  const opt = f.questions[f.qIndex].options[optionIndex];
+  if (!opt) return;
+  f.scores[opt.faction] = (f.scores[opt.faction] || 0) + 3;
+  f.answers = f.answers || [];
+  f.answers.push({ faction: opt.faction });
+  f.qIndex++;
   renderQuizQuestion();
 }
 
-function renderQuizResult() {
-  const c = document.getElementById('faction-modal-content');
-  if (!c) return;
-  const scores = quizState.scores;
-  const maxScore = Math.max(...Object.values(scores));
-  const recommended = Object.keys(scores).filter(k => scores[k] === maxScore);
-
-  c.innerHTML = `
-    <h2 style="margin-bottom:10px;color:var(--primary-dark);">你的归属</h2>
-    <p style="font-size:13px;color:var(--muted);margin-bottom:16px;line-height:1.7;">
-      基于你的回答，我们为你推荐以下身份：
-    </p>
-    <div style="display:flex;flex-direction:column;gap:10px;">
-      ${recommended.map(f => `
-        <button class="btn btn-primary" onclick="finalizeFaction('${f}')" style="padding:16px;font-size:15px;text-align:left;">
-          <span style="font-size:18px;margin-right:8px;">${factionIcon(f)}</span>
-          <b>${f}</b> · ${factionTitle(f)}
-        </button>
-      `).join('')}
-      <button class="btn" onclick="renderRouteSelection()" style="margin-top:8px;">返回重选航线</button>
-    </div>
-    <p style="font-size:12px;color:var(--muted);margin-top:16px;line-height:1.7;">
-      如果你不想接受推荐，可以返回重做测试。
-    </p>
-  `;
+function prevQuestion() {
+  const f = factionFlow;
+  if (!f || f.qIndex <= 0) return;
+  const last = (f.answers || []).pop();
+  if (last) f.scores[last.faction] = Math.max(0, (f.scores[last.faction] || 0) - 3);
+  f.qIndex--;
+  renderQuizQuestion();
 }
 
-async function finalizeFaction(faction) {
-  if (!currentUser) return;
-  let username;
+function restartQuiz() {
+  if (!factionFlow || !factionFlow.routeId) return renderRouteSelection();
+  startQuiz(factionFlow.routeId);
+}
 
-  if (factionChangeMode && currentProfile) {
-    const ok = confirm('重新选择身份将清空你之前阵营的全部任务进度与特殊声望，确定吗？');
-    if (!ok) return;
+/* ---------- 步骤 3：推荐 + 选阵营 ---------- */
+function renderQuizResult() {
+  const f = factionFlow;
+  if (!f) return;
+  f.step = 'result';
+
+  const route = ROUTE_MAP[f.routeId];
+  const factions = route ? route.factions : [];
+  if (!factions.length) return showToast('这条航线还没有配置阵营');
+
+  const scores = f.scores;
+  const maxScore = Math.max.apply(null, Object.values(scores).concat([0]));
+  const recommended = factions.map(x => x.key).filter(k => scores[k] === maxScore && scores[k] > 0);
+  f.recommended = recommended.length ? recommended : [factions[0].key];
+
+  const others = factions.filter(x => f.recommended.indexOf(x.key) === -1);
+  const primary = factionInfo(f.recommended[0]) || factions[0];
+
+  fxShell(`
+    ${fxSteps(3)}
+    ${fxTitle('你的归属', '基于你的回答，系统推荐：')}
+
+    <div style="padding:18px;border-radius:14px;background:${FX_TINT};border:1px solid var(--primary, #5E5E6B);margin-bottom:18px;">
+      <div style="font-size:30px;line-height:1;">${primary.icon}</div>
+      <div style="font-size:20px;font-weight:800;color:${FX_MAIN};margin-top:10px;">${esc(primary.name)} · ${esc(primary.title)}</div>
+      <div style="font-size:13px;color:${FX_MUTED};margin-top:6px;">${esc(primary.desc)}</div>
+      ${f.recommended.length > 1 ? `<div style="font-size:12.5px;color:${FX_MUTED};margin-top:10px;">同时符合：${f.recommended.slice(1).map(k => esc(k)).join(' / ')}</div>` : ''}
+    </div>
+
+    ${fxBtn(`就选 ${esc(primary.name)}，继续 →`, 'void 0').replace('<button', '<button data-pick="' + escAttr(primary.key) + '"')}
+
+    ${others.length ? `
+      <div style="font-size:12.5px;color:${FX_MUTED};margin:16px 0 8px;">不满意推荐？也可以选：</div>
+      ${others.map(x => `<button type="button" data-pick="${escAttr(x.key)}" style="
+          width:100%;box-sizing:border-box;padding:12px 14px;margin-bottom:8px;
+          border:1px solid ${FX_LINE};border-radius:10px;background:#fff;
+          text-align:left;cursor:pointer;font-family:inherit;font-size:14px;color:${FX_TXT};">
+          ${x.icon || ''} ${esc(x.name)} · ${esc(x.title)}</button>`).join('')}` : ''}
+
+    <div style="display:flex;justify-content:space-between;margin-top:14px;border-top:1px solid ${FX_LINE};padding-top:8px;">
+      ${fxLink('↻ 重新做题', 'restartQuiz()')}
+      ${fxLink('换条航线', 'renderRouteSelection()')}
+    </div>
+  `);
+  fxWire();
+}
+
+/* ---------- 步骤 4：起名字 ---------- */
+function pickFaction(factionKey) {
+  const f = factionFlow;
+  if (!f) return;
+  f.faction = factionKey;
+
+  if (f.isChange && currentProfile) {
+    const ok = confirm('重新选择身份会清空当前阵营的任务进度与特殊声望，确定吗？');
+    if (ok) finalizeFaction();
+    return;
+  }
+  renderNameStep();
+}
+
+function renderNameStep() {
+  const f = factionFlow;
+  if (!f || !f.faction) return;
+  f.step = 'name';
+  const info = factionInfo(f.faction) || { name: f.faction, title: '', icon: '' };
+  const preset = (currentProfile && currentProfile.username) || '';
+
+  fxShell(`
+    ${fxSteps(4)}
+    ${fxTitle('给自己起个名字', `你将以 <b style="color:${FX_MAIN};">${esc(info.name)} · ${esc(info.title)}</b> 的身份进入 TALK。`)}
+    <input id="faction-name-input" type="text" maxlength="20" value="${escAttr(preset)}"
+      placeholder="2-20 个字，之后 30 天可改一次"
+      style="width:100%;box-sizing:border-box;padding:13px 14px;border:1px solid ${FX_LINE};
+             border-radius:12px;font-size:15px;outline:none;font-family:inherit;color:${FX_TXT};background:#fff;">
+    <div id="faction-name-tip" style="font-size:12px;color:${FX_MUTED};margin-top:8px;min-height:18px;">
+      只能用中英文、数字、下划线、间隔号
+    </div>
+    <div style="margin-top:6px;">
+      <button type="button" id="faction-submit-btn" onclick="finalizeFaction()" style="
+        width:100%;box-sizing:border-box;padding:14px 16px;border-radius:12px;
+        border:1px solid var(--primary, #5E5E6B);background:var(--primary, #5E5E6B);
+        color:#fff;font-size:15px;font-weight:600;cursor:pointer;font-family:inherit;">
+        完成，进入 TALK →
+      </button>
+    </div>
+    <div style="display:flex;justify-content:space-between;margin-top:4px;border-top:1px solid ${FX_LINE};padding-top:8px;">
+      ${fxLink('← 换个阵营', 'renderQuizResult()')}
+      ${fxLink('↻ 重新做题', 'restartQuiz()')}
+    </div>
+  `);
+
+  const input = fxEl('faction-name-input');
+  if (input) {
+    setTimeout(() => { try { input.focus(); } catch (e) {} }, 80);
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); finalizeFaction(); }
+    });
+    input.addEventListener('input', () => {
+      const tip = fxEl('faction-name-tip');
+      if (!tip) return;
+      const v = input.value.trim();
+      const ok = /^[\u4e00-\u9fa5A-Za-z0-9_·\-\s]*$/.test(v);
+      tip.textContent = ok ? '只能用中英文、数字、下划线、间隔号' : '⚠ 含有不允许的字符';
+      tip.style.color = ok ? FX_MUTED : '#E5484D';
+    });
+  }
+}
+
+/* ---------- 提交 ---------- */
+async function finalizeFaction() {
+  const f = factionFlow;
+  if (!f || !f.faction) return;
+  if (f.saving) return;
+
+  let username = '';
+  if (f.isChange && currentProfile) {
     username = currentProfile.username || '旅者';
   } else {
-    username = prompt('请输入你的昵称：') || '';
-    if (!username.trim()) return showToast('昵称不能为空');
-    if (username.length > 20) return showToast('昵称最多 20 字');
-    if (await containsSensitiveWord(username)) return showToast('昵称包含敏感词');
+    const input = fxEl('faction-name-input');
+    username = input ? input.value.trim() : '';
+    if (!username) return showToast('昵称不能为空');
+    if (username.length < 2) return showToast('昵称至少 2 个字');
+    if (username.length > 20) return showToast('昵称最多 20 个字');
+    if (!/^[\u4e00-\u9fa5A-Za-z0-9_·\-\s]+$/.test(username)) return showToast('昵称只能用中英文、数字、下划线、间隔号');
+    if (await containsSensitiveWord(username)) return showToast('昵称包含敏感词，换一个吧');
     if (containsLink(username)) return showToast('昵称不允许包含外链');
   }
 
-  if (factionChangeMode && currentProfile) {
-    const { error } = await db.from('profiles').update({
-      faction: faction,
-      route: quizState.route,
-      faction_chosen_at: new Date().toISOString()
-    }).eq('id', currentUser.id);
-    if (error) return showToast('保存失败：' + error.message);
-    showToast('你已加入 ' + faction);
-  } else {
+  f.saving = true;
+  const btn = fxEl('faction-submit-btn');
+  if (btn) { btn.disabled = true; btn.style.opacity = '.6'; btn.textContent = '正在创建…'; }
+
+  try {
+    if (f.isChange && currentProfile) {
+      const { error } = await db.from('profiles').update({
+        faction: f.faction,
+        route: f.routeId,
+        faction_chosen_at: new Date().toISOString()
+      }).eq('id', currentUser.id);
+      if (error) { f.saving = false; return showToast('保存失败：' + error.message); }
+      showToast('你已是 ' + f.faction);
+      closeFactionModal();
+      _checkUserPromise = null;
+      await checkUser();
+      location.reload();
+      return;
+    }
+
     const { error } = await db.from('profiles').insert({
       id: currentUser.id,
-      username: username.trim(),
-      faction: faction,
-      route: quizState.route,
+      username: username,
+      faction: f.faction,
+      route: f.routeId,
       faction_chosen_at: new Date().toISOString()
     });
-    if (error) return showToast('保存失败：' + error.message);
-    showToast('欢迎来到 ' + faction);
-  }
+    if (error) { f.saving = false; return showToast('保存失败：' + error.message); }
 
-  const wasChange = factionChangeMode;
-  quizState = null;
+    const chosen = f.faction;
+    factionFlow = null;
+    factionChangeMode = false;
+    showToast('欢迎来到 ' + chosen);
+    _checkUserPromise = null;
+    await checkUser();
+    await showRecommendedCharacters(chosen);
+  } catch (e) {
+    f.saving = false;
+    showToast('出错了：' + (e.message || e));
+  }
+}
+
+function closeFactionModal() {
+  const m = fxEl('faction-modal');
+  if (m) m.style.display = 'none';
+  factionFlow = null;
   factionChangeMode = false;
-  await checkUser();
+}
 
-  if (wasChange === false) {
-    await showRecommendedCharacters(faction);
-  } else {
-    const m = document.getElementById('faction-modal');
-    if (m) m.style.display = 'none';
-  }
+// 兼容：老页面里静态弹窗的按钮调用的是 chooseFaction('精灵')
+function chooseFaction() {
+  openFactionModal(false);
 }
 
 async function showRecommendedCharacters(myFaction) {
@@ -775,20 +1102,18 @@ async function handleRegister() {
   const { data, error } = await db.auth.signUp({ email, password });
   if (error) return showToast('注册失败：' + error.message);
 
+  // 关闭邮箱确认时，signUp 会直接返回 session；否则让用户先去邮箱确认
+  if (!data || !data.session) {
+    showToast('注册成功，请到邮箱点击确认链接后再登录');
+    return;
+  }
+
   closeAuthModal();
-
-  setTimeout(async () => {
-    const { data: { user } } = await db.auth.getUser();
-
-    if (!user) {
-      showToast('注册成功，请先到邮箱点击确认链接，再回来登录');
-      return;
-    }
-
-    currentUser = user;
-    const m = document.getElementById('faction-modal');
-    if (m) m.style.display = 'flex';
-  }, 600);
+  currentUser = data.user || (data.session && data.session.user) || null;
+  _checkUserPromise = null;
+  showToast('注册成功，先选一条航线');
+  // 没有 profile 时 checkUser 会自动打开：航线 → 答题 → 选阵营 → 起名字
+  await checkUser();
 }
 
 async function handleLogout() {
@@ -1167,7 +1492,7 @@ async function loadComments(postId) {
     const canDelete = !c.as_character && currentUser && c.user_id === currentUser.id;
 
     return `
-      <div style="font-size:13px;margin-bottom:8px;padding:8px;background:var(--bg);border-radius:6px;${isReply ? 'margin-left:24px;' : ''}">
+      <div class="cmt-item${isReply ? ' cmt-reply' : ''}">
         <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px;">
           ${avatarHTMLSmall}
           <span>${factionIconHTML}${nameHTML}</span>
@@ -1180,14 +1505,16 @@ async function loadComments(postId) {
           <button class="comment-like-btn" data-liked="${liked}" onclick="toggleCommentLike('${c.id}', this)" style="background:none;border:none;color:${liked ? '#E76F51' : 'var(--muted)'};cursor:pointer;font-size:12px;font-family:inherit;padding:0;">
             <span class="heart-icon">${HEART_SVG(liked)}</span> <span class="like-count">${count}</span>
           </button>
-          <button onclick="showReplyBox('${c.id}')" style="background:none;border:none;color:var(--muted);cursor:pointer;font-size:12px;font-family:inherit;padding:0;">回复</button>
+          <button data-reply-open="1" onclick="showReplyBox('${c.id}')" style="background:none;border:none;color:var(--muted);cursor:pointer;font-size:12px;font-family:inherit;padding:0;">回复</button>
           ${!c.as_character ? `<button onclick="openReportModal('comment', '${c.id}')" style="background:none;border:none;color:var(--muted);cursor:pointer;font-size:12px;font-family:inherit;padding:0;">举报</button>` : ''}
           ${canDelete ? `<button onclick="deleteOwnComment('${c.id}', '${postId}')" style="background:none;border:none;color:var(--muted);cursor:pointer;font-size:12px;font-family:inherit;padding:0;">删除</button>` : ''}
         </div>
         <div id="reply-box-${c.id}" style="display:none;margin-top:8px;">
-          <div style="display:flex;gap:6px;">
-            <input id="reply-input-${c.id}" type="text" maxlength="500" placeholder="回复 @${escAttr(displayName)}..." style="flex:1;padding:6px;border:1px solid var(--border);border-radius:6px;font-size:13px;">
-            <button class="btn btn-primary" onclick="submitReply('${postId}', '${c.id}')" style="padding:6px 12px;font-size:13px;">发送</button>
+          <div style="display:flex;gap:6px;align-items:flex-end;">
+            <div data-mention-wrap="1" style="position:relative;flex:1;min-width:0;">
+              <input id="reply-input-${c.id}" data-mention-input="1" type="text" maxlength="500" placeholder="回复 @${escAttr(displayName)}…（输入 @ 可提及他人）" style="width:100%;box-sizing:border-box;padding:8px;border:1px solid var(--border);border-radius:8px;font-size:13px;font-family:inherit;">
+            </div>
+            <button class="btn btn-primary" data-reply-send="1" onclick="submitReply('${postId}', '${c.id}')" style="padding:8px 12px;font-size:13px;flex:none;">发送</button>
           </div>
         </div>
       </div>
@@ -1249,6 +1576,25 @@ async function loadComments(postId) {
   });
   
   list.innerHTML = html;
+
+  // 回复入口：未登录 / 不满 24 小时 一并锁掉
+  const blocked = interactBlockReason();
+  if (blocked) {
+    list.querySelectorAll('[data-reply-open]').forEach((b) => {
+      b.style.opacity = '.45';
+      b.title = blocked;
+      b.setAttribute('data-blocked', '1');
+    });
+    list.querySelectorAll('[data-reply-send]').forEach((b) => {
+      b.disabled = true; b.style.opacity = '.5'; b.title = blocked;
+    });
+    list.querySelectorAll('input[data-mention-input]').forEach((i) => {
+      i.disabled = true;
+      i.placeholder = blocked;
+    });
+  } else {
+    bindMentionInputs(list);
+  }
 }
 
 // ===== 展开/收起楼中楼回复 =====
@@ -1266,6 +1612,8 @@ function toggleReplies(rootId, btn) {
 }
 
 function showReplyBox(commentId) {
+  const blocked = interactBlockReason();
+  if (blocked) return showToast(blocked);
   const box = document.getElementById(`reply-box-${commentId}`);
   if (!box) return;
   if (box.style.display === 'none' || !box.style.display) {
@@ -1278,8 +1626,8 @@ function showReplyBox(commentId) {
 }
 
 async function submitReply(postId, parentId) {
-  if (!currentUser) return showToast('请先登录');
-  if (currentProfile && currentProfile.is_banned) return showToast('你已被放逐，无法互动');
+  const blocked = interactBlockReason();
+  if (blocked) return showToast(blocked);
   const input = document.getElementById(`reply-input-${parentId}`);
   const content = input.value.trim();
   if (!content) return showToast('请输入内容');
@@ -1402,77 +1750,94 @@ async function prepareMentionData(postId) {
   });
 }
 
-// 显示 @ 弹窗
-function showMentionDropdown(inputEl, postId) {
-  // 找到输入框的父级容器
-  const wrapper = document.getElementById(`comment-input-wrapper-${postId}`);
-  if (!wrapper) return;
+// ===== @ 提及：主评论框与回复框共用 =====
+function mentionAnchor(inputEl) {
+  return inputEl.closest('[data-mention-wrap]') || inputEl.parentElement;
+}
 
-  let dropdown = document.getElementById(`mention-dropdown-${postId}`);
-  
+function hideMentionDropdown(inputEl) {
+  const anchor = inputEl && mentionAnchor(inputEl);
+  if (!anchor) return;
+  const dd = anchor.querySelector('.mention-dropdown');
+  if (dd) dd.style.display = 'none';
+}
+
+function showMentionDropdown(inputEl, postId) {
+  const anchor = mentionAnchor(inputEl);
+  if (!anchor) return;
+
+  let dropdown = anchor.querySelector('.mention-dropdown');
   if (!dropdown) {
     dropdown = document.createElement('div');
-    dropdown.id = `mention-dropdown-${postId}`;
     dropdown.className = 'mention-dropdown';
-    // 👈 核心：把弹窗塞进输入框的父容器里！
-    wrapper.appendChild(dropdown); 
+    anchor.appendChild(dropdown);
   }
+  dropdown._input = inputEl;
 
-  if (currentPostMentions.length === 0) {
-    dropdown.innerHTML = `<div style="padding:12px; font-size:12px; color:#888; text-align:center;">暂无其他可 @ 的用户</div>`;
-  } else {
-    dropdown.innerHTML = currentPostMentions.map((m) => `
-      <div class="mention-item" role="button" tabindex="0" data-mention-post="${escAttr(postId)}" data-mention-name="${escAttr(m.name)}" onmousedown="event.preventDefault()">
-        <div class="avatar">${m.avatar ? `<img src="${escAttr(safeUrl(m.avatar))}" alt="">` : esc(m.name.charAt(0))}</div>
-        <div>${m.faction ? factionIcon(m.faction) + ' ' : ''}${esc(m.name)}</div>
-      </div>
-    `).join('');
-  }
+  dropdown.innerHTML = currentPostMentions.length
+    ? currentPostMentions.map(m => `
+        <div class="mention-item" role="button" tabindex="0" data-mention-name="${escAttr(m.name)}" onmousedown="event.preventDefault()">
+          <div class="avatar">${m.avatar ? `<img src="${escAttr(safeUrl(m.avatar))}" alt="">` : esc(m.name.charAt(0))}</div>
+          <div>${m.faction ? factionIcon(m.faction) + ' ' : ''}${esc(m.name)}</div>
+        </div>`).join('')
+    : `<div style="padding:12px;font-size:12px;color:#888;text-align:center;">暂无其他可 @ 的人</div>`;
 
-  // 事件委托：不再把名字拼进 onclick，名字里有引号也不会截断
   if (!dropdown._mentionBound) {
     dropdown._mentionBound = true;
+    dropdown.addEventListener('mousedown', (e) => e.preventDefault());
     dropdown.addEventListener('click', (e) => {
       const item = e.target.closest('[data-mention-name]');
       if (!item) return;
-      insertMention(item.getAttribute('data-mention-post'), item.getAttribute('data-mention-name'));
+      insertMention(dropdown._input, item.getAttribute('data-mention-name'));
     });
   }
 
-  // 👈 核心：绝对定位，贴在上方
   dropdown.style.position = 'absolute';
   dropdown.style.left = '0';
-  dropdown.style.bottom = '100%'; 
-  dropdown.style.marginBottom = '8px'; 
+  dropdown.style.bottom = '100%';
+  dropdown.style.marginBottom = '6px';
   dropdown.style.zIndex = '9999';
   dropdown.style.display = 'block';
 }
 
-// 插入 @ 名字
-function insertMention(postId, name) {
-  const input = document.getElementById(`comment-input-${postId}`);
-  if (!input) return;
-  
-  const startPos = input.selectionStart;
-  const textBefore = input.value.substring(0, startPos);
-  const textAfter = input.value.substring(startPos);
-  
-  // 把当前光标所在的 @ 替换成选中的名字 + 空格
-  const lastAtPos = textBefore.lastIndexOf('@');
-  if (lastAtPos !== -1) {
-    input.value = textBefore.substring(0, lastAtPos) + '@' + name + ' ' + textAfter;
+// 在光标处把 @xxx 补全成 @名字 + 空格
+function insertMention(inputEl, name) {
+  if (!inputEl) return;
+  const startPos = inputEl.selectionStart != null ? inputEl.selectionStart : inputEl.value.length;
+  const before = inputEl.value.slice(0, startPos);
+  const after = inputEl.value.slice(startPos);
+  const at = before.lastIndexOf('@');
+  const insert = '@' + name + ' ';
+  const head = at >= 0 ? before.slice(0, at) : before;
+  inputEl.value = head + insert + after;
+  const pos = head.length + insert.length;
+  inputEl.focus();
+  try { inputEl.setSelectionRange(pos, pos); } catch (e) {}
+  hideMentionDropdown(inputEl);
+  if (inputEl.id && inputEl.id.indexOf('comment-input-') === 0) {
+    updateCharCount(inputEl.id.replace('comment-input-', ''));
   }
-  
-  input.focus();
-  // 隐藏弹窗
-  const dropdown = document.getElementById(`mention-dropdown-${postId}`);
-  if (dropdown) dropdown.style.display = 'none';
+}
+
+// 给页面里所有 data-mention-input 的输入框绑定 @ 行为
+function bindMentionInputs(root) {
+  (root || document).querySelectorAll('[data-mention-input]').forEach((input) => {
+    if (input._mentionBound) return;
+    input._mentionBound = true;
+    input.addEventListener('input', () => {
+      const pos = input.selectionStart || 0;
+      const before = input.value.slice(0, pos);
+      const at = before.lastIndexOf('@');
+      if (at !== -1 && !/\s/.test(before.slice(at + 1))) showMentionDropdown(input, '');
+      else hideMentionDropdown(input);
+    });
+    input.addEventListener('blur', () => setTimeout(() => hideMentionDropdown(input), 180));
+  });
 }
 
 async function submitComment(postId) {
-  if (!currentUser) return showToast('请先登录');
-  if (forumReadOnly) return showToast('你不是这个阵营的成员');
-  if (currentProfile && currentProfile.is_banned) return showToast('你已被放逐，无法互动');
+  const blocked = interactBlockReason();
+  if (blocked) return showToast(blocked);
   
   const input = document.getElementById(`comment-input-${postId}`);
   const btn = document.getElementById(`submit-btn-${postId}`);
@@ -1898,37 +2263,35 @@ async function initProfile() {
       <div class="profile-banner" style="${bannerStyle}"></div>
       
       <div class="profile-body" style="padding:0 20px 20px;">
-        <div class="profile-avatar-row" style="display:flex; align-items:flex-end; gap:16px; margin-top:-48px;">
-          <!-- 头像 -->
-          <div class="profile-avatar-wrapper" style="border:4px solid #fff; border-radius:50%; background:#fff; box-shadow:0 2px 12px rgba(0,0,0,0.08); flex-shrink:0;">
+        <div class="profile-avatar-row">
+          <div class="profile-avatar-wrapper">
             ${userAvatarHTML(currentProfile, 96)}
           </div>
-          
-          <!-- 右侧信息（名字、阵营、数据） -->
-          <div class="profile-info-col" style="flex:1; padding-bottom:8px;">
-            <div class="profile-name-row" style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-              <span style="font-size:22px; font-weight:800;">${username}</span>
-              <span style="display:inline-flex; align-items:center; gap:4px; background:var(--primary-light); color:var(--primary-dark); padding:2px 10px; border-radius:999px; font-weight:600; font-size:13px;">
-                ${factionIcon(faction)} ${currentProfile.route ? currentProfile.route + ' · ' : ''}${faction} · ${title}
+
+          <div class="profile-info-col">
+            <div class="profile-name-row">
+              <span class="profile-name-text">${esc(username)}</span>
+              <span class="profile-faction-badge">
+                ${factionIcon(faction)}${title ? ' ' + esc(title) : ''}
               </span>
             </div>
-            <!-- 电脑端隐藏数据行，移动端显示 -->
-            <div class="profile-stats-row mobile-only-flex" style="display:none; gap:20px; margin-top:12px; font-size:12px; color:var(--muted);">
-              <div style="text-align:center;"><b style="font-size:16px;color:var(--text);">${followCount}</b><br>关注</div>
-              <div style="text-align:center;"><b style="font-size:16px;color:var(--text);">${likeCount}</b><br>点赞</div>
-              <div style="text-align:center;"><b style="font-size:16px;color:var(--text);">${bookmarkCount}</b><br>收藏</div>
-              <div style="text-align:center;"><b style="font-size:16px;color:var(--text);">${commentCount}</b><br>评论</div>
+            <div class="profile-meta-line">${currentProfile.route ? esc(currentProfile.route) + ' · ' : ''}${esc(faction)}</div>
+
+            <div class="profile-stats-row mobile-only-flex">
+              <div><b>${followCount}</b><span>关注</span></div>
+              <div><b>${likeCount}</b><span>点赞</span></div>
+              <div><b>${bookmarkCount}</b><span>收藏</span></div>
+              <div><b>${commentCount}</b><span>评论</span></div>
             </div>
           </div>
-          
-          <!-- 电脑端显示的编辑按钮 -->
-          <div class="profile-action-col" style="padding-bottom:8px;">
-            <a href="settings.html" class="btn" style="font-size:13px;">编辑资料</a>
+
+          <div class="profile-action-col">
+            <a href="settings.html" class="btn">编辑资料</a>
           </div>
         </div>
 
         <div style="margin-top:16px; font-size:14px; line-height:1.7; white-space:pre-wrap; word-break:break-word;">
-          ${currentProfile.bio ? currentProfile.bio.replace(/</g,'&lt;').replace(/>/g,'&gt;') : '<span style="color:var(--muted);">还没有填写简介</span>'}
+          ${currentProfile.bio ? esc(currentProfile.bio) : '<span style="color:var(--muted);">还没有填写简介</span>'}
         </div>
 
         <div style="margin-top:12px; font-size:13px; color:var(--muted); display:flex; gap:20px; flex-wrap:wrap;">
@@ -2162,6 +2525,23 @@ async function toggleArchivedPosts(handle) {
 }
 
 // 实时字数统计
+// ===== 互动资格：未登录 / 不满 24 小时 / 被封禁 / 跨阵营 → 不能评论、不能回复、不能 @ =====
+function interactBlockReason() {
+  if (!currentUser) return '请先登录后再发言';
+  if (currentProfile && currentProfile.is_banned) return '你已被放逐，无法互动';
+  if (typeof forumReadOnly !== 'undefined' && forumReadOnly) return '你不是这个阵营的成员，无法互动';
+  const created = currentUser.created_at ? new Date(currentUser.created_at).getTime() : 0;
+  if (created) {
+    const left = 24 * 3600 * 1000 - (Date.now() - created);
+    if (left > 0) {
+      const hours = Math.max(1, Math.ceil(left / 3600000));
+      return '新旅者降临未满 24 小时，暂时无法发言（约 ' + hours + ' 小时后解锁）';
+    }
+  }
+  return '';
+}
+function canInteract() { return !interactBlockReason(); }
+
 function updateCharCount(postId) {
   const input = document.getElementById(`comment-input-${postId}`);
   const counter = document.getElementById(`char-count-${postId}`);
@@ -2175,19 +2555,13 @@ async function checkCommentQuota(postId) {
   const quotaEl = document.getElementById(`quota-msg-${postId}`);
   if (!quotaEl) return;
   
-  if (!currentUser) {
-    quotaEl.innerHTML = '请先登录后再发表评论。';
-    return;
-  }
-
-  // 检查新用户 24 小时墙
-  const { data: { user } } = await db.auth.getUser();
-  const hoursSince = (Date.now() - new Date(user.created_at).getTime()) / 3600000;
-  if (hoursSince < 24) {
-    quotaEl.innerHTML = '⚠️ 新旅者降临未满 24 小时，暂时无法发言。';
-    document.getElementById(`comment-input-${postId}`).disabled = true;
-    document.getElementById(`submit-btn-${postId}`).disabled = true;
-    document.getElementById(`submit-btn-${postId}`).style.opacity = '0.5';
+  const blocked = interactBlockReason();
+  if (blocked) {
+    quotaEl.innerHTML = '⚠️ ' + blocked;
+    const input = document.getElementById(`comment-input-${postId}`);
+    const btn = document.getElementById(`submit-btn-${postId}`);
+    if (input) { input.disabled = true; input.placeholder = blocked; }
+    if (btn) { btn.disabled = true; btn.style.opacity = '0.5'; }
     return;
   }
 
@@ -2842,14 +3216,16 @@ async function loadAds() {
 function renderAdCard() {
   if (!ADS.length) return '';
   const ad = ADS[Math.floor(Math.random() * ADS.length)];
-  const adUrl = safeUrl(ad.url) || 'javascript:void(0)';
-  return `
-    <div class="ad-card" data-href="${escAttr(adUrl)}" onclick="if(this.dataset.href&&this.dataset.href!=='javascript:void(0)')location.href=this.dataset.href">
+  // 优先跳到广告对应的帖子；没有就退回 url
+  const href = ad.postId ? ('post.html?id=' + encodeURIComponent(ad.postId)) : safeUrl(ad.url);
+  const inner = `
       <div class="ad-label">📢 广告</div>
       <div class="ad-title">${esc(ad.title)}</div>
       <div class="ad-text">${esc(ad.content)}</div>
-    </div>
+      ${href ? '<div class="ad-more">查看详情 ›</div>' : ''}
   `;
+  if (!href) return `<div class="ad-card">${inner}</div>`;
+  return `<a class="ad-card" href="${escAttr(href)}">${inner}</a>`;
 }
 
 // ===== 热搜系统 =====
@@ -2968,15 +3344,27 @@ function getActiveEvents() {
   const year = now.getFullYear();
   const today = new Date(year, now.getMonth(), now.getDate());
   const active = [];
+
   for (const ev of EVENTS) {
-    const [mm, dd] = ev.date.split('-').map(Number);
-    const evDate = new Date(year, mm - 1, dd);
-    const diffDays = Math.floor((today - evDate) / 86400000);
-    if (diffDays >= 0 && diffDays < (ev.days || 3)) {
-      active.push({ ...ev, daysSince: diffDays, isToday: diffDays === 0 });
+    if (!ev || typeof ev.date !== 'string') continue;
+    const m = ev.date.match(/^(\d{1,2})-(\d{1,2})$/);
+    if (!m) continue;
+    let evDate = new Date(year, Number(m[1]) - 1, Number(m[2]));
+    if (isNaN(evDate.getTime())) continue;
+
+    // 跨年：节日的“月-日”如果还没到，就看去年那次是否还在窗口里
+    let diffDays = Math.floor((today - evDate) / 86400000);
+    if (diffDays < 0) {
+      evDate = new Date(year - 1, Number(m[1]) - 1, Number(m[2]));
+      diffDays = Math.floor((today - evDate) / 86400000);
+    }
+
+    const span = Number(ev.days) || 3;
+    if (diffDays >= 0 && diffDays < span) {
+      active.push({ ...ev, daysSince: diffDays, dayIndex: diffDays + 1, span: span, isToday: diffDays === 0 });
     }
   }
-  return active;
+  return active.sort((a, b) => a.daysSince - b.daysSince);
 }
 
 function filterEventsByFaction(events, faction) {
@@ -2986,19 +3374,24 @@ function filterEventsByFaction(events, faction) {
 
 function renderEventBanner(events) {
   if (!events.length) return '';
-  return events.map(ev => `
-    <div style="margin-bottom:16px;border-radius:12px;overflow:hidden;background:linear-gradient(135deg,var(--primary) 0%,var(--primary-light) 100%);padding:20px;">
-      <div style="font-size:11px;letter-spacing:2px;color:var(--primary-dark);font-weight:600;margin-bottom:6px;">
-        ${ev.route} · ${ev.isToday ? '今日节日' : '节日进行中'}
+  return events.map(ev => {
+    const slogan = ev.slogan || ev.desc || '';
+    const rawGreeting = ev.greeting || ('「' + ev.name + '」到了，愿你的旅途被祝福。');
+    const greeting = String(rawGreeting).replace('%d', ev.dayIndex || 1);
+    return `
+    <div class="event-banner">
+      <div class="event-banner-top">
+        <span class="event-tag">${ev.isToday ? '今日节日' : '节日进行中'}</span>
+        <span class="event-day">第 ${ev.dayIndex || 1} / ${ev.span || 3} 天</span>
       </div>
-      <div style="font-size:22px;font-weight:800;color:#fff;text-shadow:0 1px 4px rgba(0,0,0,0.15);margin-bottom:8px;">
-        🎉 ${ev.name}
-      </div>
-      <div style="font-size:13px;color:rgba(255,255,255,0.95);line-height:1.6;">
-        ${ev.desc}
-      </div>
+      <div class="event-title">🎉 ${esc(ev.name)}</div>
+      ${slogan ? `<div class="event-slogan">「${esc(slogan)}」</div>` : ''}
+      <div class="event-greeting">${esc(greeting)}</div>
+      <div class="event-route">${esc(ev.route || '')}${ev.route ? ' · ' : ''}${esc(ev.desc || '')}</div>
     </div>
-  `).join('');
+    <div class="event-post-hint">🎊 节日期间，本阵营的节日帖子会置顶显示在下方</div>
+  `;
+  }).join('');
 }
 
 // ===== 15. 阵营论坛 =====
@@ -3017,10 +3410,12 @@ async function loadForumData() {
 
     const activeEvents = getActiveEvents();
     const activeNames = activeEvents.map(e => e.name);
-    FORUM_POSTS = allPosts.filter(p => {
-      if (!p.event) return true;
-      return activeNames.includes(p.event);
-    });
+    // 关键修复：节日帖以前只要不在节日窗口内就会被整条丢掉，现在一律保留，
+    // 只是标记它「是否正处于节日期间」，渲染时决定是否置顶。
+    FORUM_POSTS = allPosts.map(p => ({
+      ...p,
+      eventActive: p.event ? activeNames.indexOf(p.event) !== -1 : false
+    }));
   } catch (e) {
     console.warn('论坛帖加载失败', e);
     FORUM_POSTS = [];
@@ -3052,11 +3447,22 @@ async function initForum() {
 
   forumReadOnly = !isOwn;
 
-  const posts = FORUM_POSTS.filter(p => p.faction === viewingFaction);
+  let posts = FORUM_POSTS.filter(p => p.faction === viewingFaction);
 
+  // 节日横幅跟着「正在看的阵营」走，而不是只看自己的阵营
   const activeEvents = getActiveEvents();
-  const myEvents = filterEventsByFaction(activeEvents, myFaction);
+  const myEvents = filterEventsByFaction(activeEvents, viewingFaction);
   const eventBanner = renderEventBanner(myEvents);
+
+  // 节日期间的节日帖置顶；平时的节日帖照常按日期排在下面
+  const activeEventNames = myEvents.map(e => e.name);
+  posts = posts.slice().sort((a, b) => {
+    const aHot = a.event && activeEventNames.indexOf(a.event) !== -1 ? 1 : 0;
+    const bHot = b.event && activeEventNames.indexOf(b.event) !== -1 ? 1 : 0;
+    if (aHot !== bHot) return bHot - aHot;
+    if (a.isPinned !== b.isPinned) return b.isPinned ? -1 : 1;
+    return String(b.date || '').localeCompare(String(a.date || ''));
+  });
 
   // 手机端顶部横向阵营标签
   const isMobile = window.innerWidth <= 768;
@@ -4113,7 +4519,7 @@ function renderMobileTopbar() {
   
   if (path === 'index.html') {
     topbarInner.innerHTML = `
-      <a href="index.html" class="logo" style="font-size:22px; font-weight:800; color:var(--primary-dark); text-decoration:none;">TALK</a>
+      <a href="index.html" class="logo logo-mobile">TALK</a>
       <div style="display:flex; gap:20px; margin-left:20px; font-size:16px;">
         <span style="font-weight:bold; color:var(--text);">推荐</span>
         <span style="color:var(--muted);">关注</span>
@@ -4122,13 +4528,13 @@ function renderMobileTopbar() {
     `;
   } else if (path === 'forum.html') {
     topbarInner.innerHTML = `
-      <a href="index.html" class="logo" style="font-size:22px; font-weight:800; color:var(--primary-dark); text-decoration:none;">TALK</a>
+      <a href="index.html" class="logo logo-mobile">TALK</a>
       <div style="margin-left:20px; font-size:16px; font-weight:bold;">论坛</div>
       <a href="search.html" style="margin-left:auto; font-size:20px; text-decoration:none;">🔍</a>
     `;
   } else {
     topbarInner.innerHTML = `
-      <a href="index.html" class="logo" style="font-size:22px; font-weight:800; color:var(--primary-dark); text-decoration:none;">TALK</a>
+      <a href="index.html" class="logo logo-mobile">TALK</a>
       <a href="search.html" style="margin-left:auto; font-size:20px; text-decoration:none;">🔍</a>
     `;
   }
@@ -4146,7 +4552,7 @@ function injectMobileTopbar() {
   
   if (isIndex) {
     topbar.innerHTML = `
-      <a href="index.html" style="font-size:22px; font-weight:800; color:var(--primary-dark); text-decoration:none; letter-spacing:1px;">TALK</a>
+      <a href="index.html" class="logo logo-mobile">TALK</a>
       <div class="mobile-tabs">
         <span id="tab-recommend" class="active" onclick="switchHomeTab('recommend')">推荐</span>
         <span id="tab-following" onclick="switchHomeTab('following')">关注</span>
@@ -4155,7 +4561,7 @@ function injectMobileTopbar() {
     `;
   } else {
     topbar.innerHTML = `
-      <a href="index.html" style="font-size:22px; font-weight:800; color:var(--primary-dark); text-decoration:none; letter-spacing:1px;">TALK</a>
+      <a href="index.html" class="logo logo-mobile">TALK</a>
       <div style="font-size:16px; font-weight:600; color:var(--text);">${document.title.split(' · ')[0] || '页面'}</div>
       <a href="search.html" style="font-size:20px; text-decoration:none; color:var(--text);">🔍</a>
     `;
@@ -4175,7 +4581,8 @@ function doMobileSearch() {
 
 // ===== 阵营介绍弹窗 =====
 function showFactionIntro(faction) {
-  const text = FACTION_INTROS[faction] || '暂无介绍。';
+  const cfgFaction = (typeof factionInfo === 'function' && factionInfo(faction)) || {};
+  const text = cfgFaction.intro || cfgFaction.desc || FACTION_INTROS[faction] || '暂无介绍。';
   
   if (document.getElementById('faction-intro-modal')) {
     document.getElementById('faction-intro-modal').remove();
@@ -4232,9 +4639,10 @@ document.addEventListener('keydown', (e) => {
           const btn = document.getElementById(`submit-btn-${postId}`);
           if (btn && !btn.disabled) btn.click();
         } else {
-          // 如果是回复某个人的输入框（比如 reply-input-xxx）
-          const btn = activeEl.parentElement.querySelector('button.btn-primary');
-          if (btn) btn.click();
+          // 回复框：按钮和输入框现在是兄弟节点，往上找整个回复框
+          const box = activeEl.closest('[id^="reply-box-"]');
+          const btn = box ? box.querySelector('[data-reply-send]') : null;
+          if (btn && !btn.disabled) btn.click();
         }
       } 
       // 如果是私信输入框（input）
@@ -4303,9 +4711,13 @@ function escAttr(str) { return esc(str); }
 function safeUrl(url) {
   const u = String(url == null ? '' : url).trim();
   if (!u) return '';
-  if (/^(https?:\/\/|\/|\.\/|#)/i.test(u)) return u;
-  if (/^data:image\//i.test(u)) return u;
-  return '';
+  // 明确危险协议：直接丢弃（data: 仅放行图片）
+  if (/^(javascript|vbscript|file|blob):/i.test(u)) return '';
+  if (/^data:/i.test(u)) return /^data:image\//i.test(u) ? u : '';
+  if (/^https?:\/\//i.test(u)) return u;
+  if (/^\/\//.test(u)) return '';
+  if (/^[a-z][a-z0-9+.-]*:/i.test(u)) return '';   // 其它未知协议
+  return u;                                        // 相对路径（post.html?id=... 等）
 }
 async function initDiscover() {
   await checkUser();
@@ -4579,7 +4991,7 @@ function renderPostCard(post, isDetail = false, showPin = false) {
       <div class="post-header">
         ${avatarHTML(char)}
         <div class="post-meta">
-          <div class="post-name">${char.faction ? factionIcon(char.faction) + ' ' : ''}<a href="character.html?handle=${encodeURIComponent(char.handle)}" onclick="event.stopPropagation()">${esc(char.name)}</a>${verified}${(showPin && post.isPinned) ? '<span style="font-size:10px;background:#E76F51;color:#fff;padding:1px 6px;border-radius:4px;margin-left:6px;">📌 置顶</span>' : ''}</div>
+          <div class="post-name">${char.faction ? factionIcon(char.faction) + ' ' : ''}<a href="character.html?handle=${encodeURIComponent(char.handle)}" onclick="event.stopPropagation()">${esc(char.name)}</a>${verified}${post.event ? `<span class="event-badge">🎉 ${esc(post.event)}</span>` : ''}${(showPin && post.isPinned) ? '<span style="font-size:10px;background:#E76F51;color:#fff;padding:1px 6px;border-radius:4px;margin-left:6px;">📌 置顶</span>' : ''}</div>
           <div class="post-sub">@${esc(char.handle)} · <span title="${escAttr(post.date || '')}">${relativeTime(post.date)}</span>${post.location ? ' · 📍' + esc(post.location) : ''}</div>
         </div>
       </div>
@@ -4878,7 +5290,7 @@ async function initPost() {
       <div id="comments-list-${post.id}" style="margin-top:10px;"></div>
       
       <div style="position:relative; margin-top:12px;" id="comment-input-wrapper-${post.id}">
-        <textarea id="comment-input-${post.id}" maxlength="500" rows="3" placeholder="${forumReadOnly ? '你不是这个阵营的成员，无法评论。' : '友善是交流的起点，发一条友善的评论吧~'}" ${forumReadOnly ? 'disabled' : ''} oninput="updateCharCount('${post.id}')" style="width:100%; padding:12px; padding-bottom:24px; border:1px solid var(--border); border-radius:8px; font-family:inherit; resize:vertical; font-size:14px; outline:none; ${forumReadOnly ? 'opacity:0.5; background:#f5f5f5;' : ''}"></textarea>
+        <textarea id="comment-input-${post.id}" data-mention-input="1" maxlength="500" rows="3" placeholder="${forumReadOnly ? '你不是这个阵营的成员，无法评论。' : '友善是交流的起点，发一条友善的评论吧~（输入 @ 可提及他人）'}" ${forumReadOnly ? 'disabled' : ''} oninput="updateCharCount('${post.id}')" style="width:100%; padding:12px; padding-bottom:24px; border:1px solid var(--border); border-radius:8px; font-family:inherit; resize:vertical; font-size:14px; outline:none; ${forumReadOnly ? 'opacity:0.5; background:#f5f5f5;' : ''}"></textarea>
         <span id="char-count-${post.id}" style="position:absolute; right:12px; bottom:10px; font-size:12px; color:var(--muted);">0 / 500</span>
       </div>
       
@@ -4894,24 +5306,7 @@ async function initPost() {
 
   await prepareMentionData(post.id);
   
-  const commentInput = document.getElementById(`comment-input-${post.id}`);
-  if (commentInput) {
-    commentInput.addEventListener('input', (e) => {
-      if (e.target.value.includes('@')) {
-        showMentionDropdown(commentInput, post.id);
-      } else {
-        const dropdown = document.getElementById(`mention-dropdown-${post.id}`);
-        if (dropdown) dropdown.style.display = 'none';
-      }
-    });
-
-    commentInput.addEventListener('blur', () => {
-      setTimeout(() => {
-        const dropdown = document.getElementById(`mention-dropdown-${post.id}`);
-        if (dropdown) dropdown.style.display = 'none';
-      }, 200);
-    });
-  }
+  bindMentionInputs(document);
 
   await loadComments(post.id);
   await checkCommentQuota(post.id);

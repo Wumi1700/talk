@@ -42,7 +42,8 @@ let inboxConversations = [];
 
 // ===== 工具 =====
 function $(s, r = document) { return r.querySelector(s); }
-function esc(s) { return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+function esc(s) { return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;'); }
+function escAttr(s) { return esc(s); }
 function showToast(msg) {
   let t = $('#toast');
   if (!t) { t = document.createElement('div'); t.id = 'toast'; t.className = 'toast'; document.body.appendChild(t); }
@@ -135,6 +136,7 @@ function renderNav() {
     { key: 'todo', icon: '📋', text: '待办' },
     { key: 'inbox', icon: '✉️', text: '私信' },
     { key: 'content', icon: '📝', text: '内容' },
+    { key: 'routes', icon: '🗺️', text: '航线' },
     { key: 'characters', icon: '🎭', text: '角色' },
     { key: 'reports', icon: '🚨', text: '举报' },
     { key: 'users', icon: '👥', text: '用户' },
@@ -160,6 +162,7 @@ async function router() {
   if (cur === 'todo') return renderTodo();
   if (cur === 'inbox') return renderInbox();
   if (cur === 'content') return renderContent();
+  if (cur === 'routes') return renderRoutes();
   if (cur === 'characters') return renderCharacters();
   if (cur === 'reports') return renderReports();
   if (cur === 'users') return renderUsers();
@@ -2103,4 +2106,328 @@ async function adminTogglePinPost(postId, currentStatus) {
   sessionStorage.removeItem('talk_data_cache_v2');
   localStorage.setItem('talk_data_version', Date.now().toString());
   renderMainPosts(); // 重新渲染当前页面
+}
+
+// ===== 航线管理（航线 → 阵营 → 题目）=====
+// 数据存在 Supabase 的 routes 表；保存后前台刷新即可看到新航线。
+let EDIT_ROUTES = null;
+let EDIT_ROUTE_ID = null;
+
+async function fetchRoutesAdmin() {
+  const { data, error } = await db.from('routes').select('*').order('sort', { ascending: true });
+  if (error) throw error;
+  return (data || []).map(r => ({
+    id: r.id,
+    name: r.name || r.id,
+    description: r.description || '',
+    enabled: r.enabled !== false,
+    sort: Number(r.sort) || 0,
+    factions: Array.isArray(r.factions) ? r.factions : [],
+    questions: Array.isArray(r.questions) ? r.questions : []
+  }));
+}
+
+async function renderRoutes() {
+  const root = document.getElementById('admin-app');
+  root.innerHTML = '<div class="empty">加载中…</div>';
+  if (!EDIT_ROUTES) {
+    try {
+      EDIT_ROUTES = await fetchRoutesAdmin();
+    } catch (e) {
+      root.innerHTML = `
+        <div class="card">
+          <h3>航线</h3>
+          <p style="font-size:13px;color:var(--text-muted);line-height:1.9;margin-top:8px;">
+            读取 routes 表失败：${esc(e.message)}<br>
+            请先在 Supabase 的 SQL Editor 里执行 <b>sql/routes.sql</b>，再回到这里。
+          </p>
+        </div>`;
+      return;
+    }
+  }
+  renderRoutesUI();
+}
+
+function renderRoutesUI() {
+  const root = document.getElementById('admin-app');
+  const list = EDIT_ROUTES || [];
+  root.innerHTML = `
+    <div class="card">
+      <h3>航线</h3>
+      <p style="font-size:13px;color:var(--text-muted);line-height:1.8;margin-top:6px;">
+        一条航线 = 若干阵营 + 一套测试题。改完点「保存」，前台刷新后生效。
+      </p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;">
+        ${list.map(r => `
+          <button class="btn ${EDIT_ROUTE_ID === r.id ? 'btn-primary' : ''}" data-open-route="${escAttr(r.id)}" style="font-size:13px;">
+            ${esc(r.name)} · ${r.factions.length}阵营 / ${r.questions.length}题${r.enabled === false ? '（停用）' : ''}
+          </button>`).join('')}
+        <button class="btn" onclick="addRoute()" style="font-size:13px;">+ 新增航线</button>
+      </div>
+    </div>
+    <div id="route-editor"></div>
+  `;
+  root.querySelectorAll('[data-open-route]').forEach((b) => {
+    b.onclick = () => openRouteEditor(b.getAttribute('data-open-route'));
+  });
+  if (EDIT_ROUTE_ID) renderRouteEditor();
+}
+
+function addRoute() {
+  const id = 'route-' + Date.now();
+  EDIT_ROUTES = EDIT_ROUTES || [];
+  EDIT_ROUTES.push({
+    id,
+    name: '新航线',
+    description: '',
+    enabled: true,
+    sort: (EDIT_ROUTES.reduce((m, r) => Math.max(m, r.sort || 0), 0) || 0) + 10,
+    factions: [
+      { key: '阵营A', name: '阵营A', title: '', icon: '✦', desc: '', intro: '', color: '#4C5BD4', weak: '#EEF0FF' },
+      { key: '阵营B', name: '阵营B', title: '', icon: '✦', desc: '', intro: '', color: '#A9763F', weak: '#F7EFE4' }
+    ],
+    questions: [
+      { q: '示例题目：你更向往哪种环境？', options: [
+        { text: '选项一', faction: '阵营A' },
+        { text: '选项二', faction: '阵营B' }
+      ] }
+    ]
+  });
+  EDIT_ROUTE_ID = id;
+  renderRoutesUI();
+  showToast('已新增一条航线，填好内容后点保存');
+}
+
+function openRouteEditor(id) {
+  EDIT_ROUTE_ID = id;
+  renderRoutesUI();
+}
+
+function currentRoute() {
+  return (EDIT_ROUTES || []).find(r => r.id === EDIT_ROUTE_ID) || null;
+}
+
+const RT_INPUT = 'width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid var(--border);border-radius:8px;font-size:13px;font-family:inherit;';
+const RT_LABEL = 'font-size:12px;color:var(--text-muted);margin-bottom:4px;display:block;';
+
+function renderRouteEditor() {
+  const box = document.getElementById('route-editor');
+  const r = currentRoute();
+  if (!box || !r) return;
+
+  const factionOptions = r.factions.map(f => f.key);
+  const selectFaction = (val) => `
+    <select style="${RT_INPUT}">
+      ${factionOptions.map(k => `<option value="${escAttr(k)}" ${k === val ? 'selected' : ''}>${esc(k)}</option>`).join('')}
+    </select>`;
+
+  box.innerHTML = `
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+        <h3 style="margin:0;">编辑：${esc(r.name)}</h3>
+        <div style="display:flex;gap:8px;">
+          <button class="btn btn-primary" onclick="saveRoute()" style="font-size:13px;">保存</button>
+          <button class="btn" onclick="deleteRoute()" style="font-size:13px;color:#E5484D;">删除航线</button>
+        </div>
+      </div>
+
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-top:16px;">
+        <div><label style="${RT_LABEL}">航线名称</label><input id="rt-name" style="${RT_INPUT}" value="${escAttr(r.name)}"></div>
+        <div><label style="${RT_LABEL}">排序（小的在前）</label><input id="rt-sort" type="number" style="${RT_INPUT}" value="${r.sort || 0}"></div>
+        <div><label style="${RT_LABEL}">是否开放</label>
+          <select id="rt-enabled" style="${RT_INPUT}">
+            <option value="1" ${r.enabled !== false ? 'selected' : ''}>开放</option>
+            <option value="0" ${r.enabled === false ? 'selected' : ''}>停用</option>
+          </select>
+        </div>
+      </div>
+      <div style="margin-top:12px;">
+        <label style="${RT_LABEL}">一句话说明（显示在选航线页）</label>
+        <input id="rt-desc" style="${RT_INPUT}" value="${escAttr(r.description)}" placeholder="例如：奇幻大陆 · 精灵 / 矮人 / 人类 / 异人">
+      </div>
+
+      <h3 style="margin-top:24px;font-size:15px;">阵营（${r.factions.length}）</h3>
+      <div style="overflow-x:auto;">
+        <table style="width:100%;border-collapse:collapse;font-size:13px;min-width:720px;">
+          <thead>
+            <tr style="text-align:left;color:var(--text-muted);">
+              <th style="padding:6px;width:60px;">图标</th>
+              <th style="padding:6px;width:130px;">阵营名</th>
+              <th style="padding:6px;width:110px;">称号</th>
+              <th style="padding:6px;width:90px;">主题色</th>
+              <th style="padding:6px;">简介</th>
+              <th style="padding:6px;width:50px;"></th>
+            </tr>
+          </thead>
+          <tbody>
+            ${r.factions.map((f, i) => `
+              <tr data-frow="${i}">
+                <td style="padding:6px;"><input data-fld="icon" style="${RT_INPUT}" value="${escAttr(f.icon || '')}"></td>
+                <td style="padding:6px;"><input data-fld="key" style="${RT_INPUT}" value="${escAttr(f.key || '')}"></td>
+                <td style="padding:6px;"><input data-fld="title" style="${RT_INPUT}" value="${escAttr(f.title || '')}"></td>
+                <td style="padding:6px;"><input data-fld="color" type="color" style="width:100%;height:34px;border:1px solid var(--border);border-radius:8px;background:#fff;" value="${escAttr(f.color || '#4C5BD4')}"></td>
+                <td style="padding:6px;"><input data-fld="desc" style="${RT_INPUT}" value="${escAttr(f.desc || '')}"></td>
+                <td style="padding:6px;"><button class="btn" style="font-size:12px;padding:4px 8px;color:#E5484D;" onclick="removeFaction(${i})">×</button></td>
+              </tr>`).join('')}
+          </tbody>
+        </table>
+      </div>
+      <button class="btn" style="margin-top:10px;font-size:13px;" onclick="addFactionRow()">+ 添加阵营</button>
+
+      ${(() => {
+        const keys = r.factions.map(f => f.key);
+        const chars = Object.values(CHARACTERS || {}).filter(c => keys.indexOf(c.faction) !== -1);
+        if (!chars.length) return `<div style="margin-top:12px;font-size:12px;color:var(--text-muted);">这条航线还没有角色。去「🎭 角色」里新建时，阵营填上面这些名字即可。</div>`;
+        return `<div style="margin-top:12px;">
+          <div style="font-size:12px;color:var(--text-muted);margin-bottom:6px;">这条航线下的角色（${chars.length}）</div>
+          <div style="display:flex;flex-wrap:wrap;gap:6px;">
+            ${chars.map(c => `<span style="font-size:12px;padding:3px 10px;border-radius:999px;background:var(--bg);border:1px solid var(--border);">${esc(c.name)} <span style="color:var(--text-muted);">@${esc(c.handle)}</span>${c.isNPC ? ' · NPC' : ''}</span>`).join('')}
+          </div>
+        </div>`;
+      })()}
+
+      <details style="margin-top:14px;">
+        <summary style="cursor:pointer;font-size:13px;font-weight:600;color:var(--text);">阵营介绍文案（点击展开，可留空）</summary>
+        <div style="margin-top:10px;">
+          ${r.factions.map((f, i) => `
+            <div style="margin-bottom:10px;">
+              <label style="${RT_LABEL}">${esc(f.key || ('阵营' + (i + 1)))}</label>
+              <textarea data-intro="${i}" rows="3" style="${RT_INPUT}resize:vertical;" placeholder="展示在「阵营介绍」弹窗里的长文案，可用 &lt;b&gt; 加粗">${esc(f.intro || '')}</textarea>
+            </div>`).join('')}
+        </div>
+      </details>
+
+      <h3 style="margin-top:24px;font-size:15px;">题目（${r.questions.length}）</h3>
+      <p style="font-size:12px;color:var(--text-muted);margin:6px 0 10px;">每道题 2-4 个选项，每个选项绑定一个阵营；玩家选哪个，哪个阵营加分。</p>
+      ${r.questions.map((q, qi) => `
+        <div class="card" data-qrow="${qi}" style="background:var(--bg);margin-bottom:10px;">
+          <div style="display:flex;gap:8px;align-items:center;">
+            <span style="font-size:12px;color:var(--text-muted);flex:none;">第 ${qi + 1} 题</span>
+            <input data-qtext style="${RT_INPUT}" value="${escAttr(q.q || '')}" placeholder="题干">
+            <button class="btn" style="font-size:12px;padding:4px 8px;color:#E5484D;flex:none;" onclick="removeQuestion(${qi})">×</button>
+          </div>
+          <div style="margin-top:8px;display:flex;flex-direction:column;gap:6px;">
+            ${(q.options || []).map((o, oi) => `
+              <div style="display:flex;gap:6px;align-items:center;">
+                <input data-opt="${oi}" data-opt-text style="${RT_INPUT}" value="${escAttr(o.text || '')}" placeholder="选项文字">
+                <div style="width:140px;flex:none;" data-opt="${oi}" data-opt-faction>${selectFaction(o.faction)}</div>
+              </div>`).join('')}
+          </div>
+        </div>`).join('')}
+      <button class="btn" style="font-size:13px;" onclick="addQuestionRow()">+ 添加题目</button>
+
+      <div style="margin-top:20px;padding-top:14px;border-top:1px solid var(--border);font-size:12px;color:var(--text-muted);line-height:1.8;">
+        提示：阵营名（key）会写进玩家的 profile，改名前请确认没有玩家已经在用。<br>
+        新增航线后，记得在「内容管理」里给这个阵营准备角色和帖子。
+      </div>
+    </div>
+  `;
+}
+
+function collectRouteFromDOM() {
+  const r = currentRoute();
+  if (!r) return null;
+  r.name = (document.getElementById('rt-name').value || '').trim() || r.id;
+  r.description = (document.getElementById('rt-desc').value || '').trim();
+  r.sort = Number(document.getElementById('rt-sort').value) || 0;
+  r.enabled = document.getElementById('rt-enabled').value === '1';
+
+  r.factions = [...document.querySelectorAll('[data-frow]')].map((row, i) => {
+    const val = (k) => (row.querySelector('[data-fld="' + k + '"]') || {}).value || '';
+    const introEl = document.querySelector('[data-intro="' + i + '"]');
+    return {
+      key: val('key').trim(),
+      name: val('key').trim(),
+      title: val('title').trim(),
+      icon: val('icon').trim() || '✦',
+      color: val('color').trim(),
+      weak: shiftHexColor(val('color').trim() || '#4C5BD4', 0.88),
+      desc: val('desc').trim(),
+      intro: introEl ? introEl.value : ((r.factions[i] && r.factions[i].intro) || '')
+    };
+  }).filter(f => f.key);
+
+  r.questions = [...document.querySelectorAll('[data-qrow]')].map(row => {
+    const qtext = (row.querySelector('[data-qtext]') || {}).value || '';
+    const opts = [...row.querySelectorAll('[data-opt-text]')].map(inp => {
+      const idx = inp.getAttribute('data-opt');
+      const sel = row.querySelector('[data-opt-faction][data-opt="' + idx + '"] select');
+      return { text: (inp.value || '').trim(), faction: sel ? sel.value : '' };
+    }).filter(o => o.text && o.faction);
+    return { q: qtext.trim(), options: opts };
+  }).filter(q => q.q && q.options.length >= 2);
+
+  return r;
+}
+
+function shiftHexColor(hex, pct) {
+  const h = String(hex || '').replace('#', '');
+  if (h.length !== 6) return hex;
+  const num = parseInt(h, 16);
+  let r = (num >> 16) & 255, g = (num >> 8) & 255, b = num & 255;
+  const f = (v) => Math.max(0, Math.min(255, Math.round(v + (255 - v) * pct)));
+  r = f(r); g = f(g); b = f(b);
+  return '#' + ((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1);
+}
+
+function addFactionRow() {
+  const r = collectRouteFromDOM();
+  if (!r) return;
+  const n = r.factions.length + 1;
+  r.factions.push({ key: '阵营' + n, name: '阵营' + n, title: '', icon: '✦', desc: '', color: '#8E8E9C', weak: '#EEEEF2', intro: '' });
+  renderRouteEditor();
+}
+function removeFaction(i) {
+  const r = collectRouteFromDOM();
+  if (!r) return;
+  r.factions.splice(i, 1);
+  renderRouteEditor();
+}
+function addQuestionRow() {
+  const r = collectRouteFromDOM();
+  if (!r) return;
+  r.questions.push({ q: '', options: r.factions.slice(0, 2).map(f => ({ text: '', faction: f.key })) });
+  renderRouteEditor();
+}
+function removeQuestion(i) {
+  const r = collectRouteFromDOM();
+  if (!r) return;
+  r.questions.splice(i, 1);
+  renderRouteEditor();
+}
+
+async function saveRoute() {
+  if (!requireAdmin()) return;
+  const r = collectRouteFromDOM();
+  if (!r) return;
+  if (!r.factions.length) return showToast('至少要有一个阵营');
+  if (!r.questions.length) return showToast('至少要有一道题');
+
+  const { error } = await db.from('routes').upsert({
+    id: r.id,
+    name: r.name,
+    description: r.description,
+    enabled: r.enabled,
+    sort: r.sort,
+    factions: r.factions,
+    questions: r.questions,
+    updated_at: new Date().toISOString()
+  });
+  if (error) return showToast('保存失败：' + error.message);
+  showToast('已保存，前台刷新后生效');
+  EDIT_ROUTES = await fetchRoutesAdmin();
+  renderRoutesUI();
+}
+
+async function deleteRoute() {
+  if (!requireAdmin()) return;
+  const r = currentRoute();
+  if (!r) return;
+  if (!confirm('删除航线「' + r.name + '」？已经选了这条航线的玩家不会自动迁移，请谨慎。')) return;
+  const { error } = await db.from('routes').delete().eq('id', r.id);
+  if (error) return showToast('删除失败：' + error.message);
+  EDIT_ROUTES = (EDIT_ROUTES || []).filter(x => x.id !== r.id);
+  EDIT_ROUTE_ID = null;
+  showToast('已删除');
+  renderRoutesUI();
 }
